@@ -94,6 +94,13 @@ class AccountStoreTest(unittest.TestCase):
         with self.assertRaises(KeyError):
             self.store.set_active_account_id(999)
 
+    def test_settings_roundtrip(self) -> None:
+        self.assertIsNone(self.store.get_setting("login_url"))
+        self.store.set_setting("login_url", "http://example.com")
+        self.assertEqual(self.store.get_setting("login_url"), "http://example.com")
+        self.store.set_setting("login_url", "http://example.com/2")
+        self.assertEqual(self.store.get_setting("login_url"), "http://example.com/2")
+
 
 if __name__ == "__main__":
     unittest.main()

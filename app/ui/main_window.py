@@ -3,9 +3,17 @@
 from __future__ import annotations
 
 import csv
+import queue
+import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from ..browser import (
+    DEFAULT_LOGIN_URL,
+    SYSTEM_URLS,
+    BrowserSession,
+    open_and_login,
+)
 from ..security import EncryptionError
 from ..storage import AccountStore
 
@@ -82,48 +90,60 @@ class MainWindow(tk.Tk):
         super().__init__()
         self._store = store
         self._clipboard_clear_job: str | None = None
+        self._login_queue: queue.Queue = queue.Queue()
+        self._sessions: list[BrowserSession] = []
+        self._login_busy = False
 
         self.title("教务系统管理器")
-        self.geometry("800x540")
-        self.minsize(680, 440)
+        self.geometry("860x580")
+        self.minsize(720, 480)
 
         self._search_var = tk.StringVar()
         self._search_var.trace_add("write", lambda *_args: self._refresh())
         self._status_var = tk.StringVar(value="当前账号：无")
 
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._build_ui()
         self._refresh()
 
     def _build_ui(self) -> None:
-        toolbar = ttk.Frame(self, padding=(10, 10, 10, 6))
-        toolbar.pack(fill="x")
+        top = ttk.Frame(self, padding=(10, 10, 10, 0))
+        top.pack(fill="x")
+        ttk.Label(top, text="系统地址").pack(side="left")
+        self._url_var = tk.StringVar(value=self._load_url())
+        self._url_combo = ttk.Combobox(
+            top,
+            textvariable=self._url_var,
+            values=[url for _label, url in SYSTEM_URLS],
+            width=48,
+        )
+        self._url_combo.pack(side="left", padx=(6, 6), fill="x", expand=True)
+        self._url_combo.bind("<<ComboboxSelected>>", lambda _event: self._save_url())
+        self._url_combo.bind("<FocusOut>", lambda _event: self._save_url())
+        self._login_button = ttk.Button(top, text="打开并登录", command=self._open_and_login)
+        self._login_button.pack(side="left", padx=(6, 2))
+        ttk.Button(top, text="关闭浏览器", command=self._close_browsers).pack(side="left", padx=2)
 
-        ttk.Label(toolbar, text="搜索").grid(row=0, column=0, sticky="w", padx=(0, 6))
-        search = ttk.Entry(toolbar, textvariable=self._search_var)
-        search.grid(row=0, column=1, columnspan=8, sticky="we", pady=(0, 8))
+        search_bar = ttk.Frame(self, padding=(10, 8, 10, 4))
+        search_bar.pack(fill="x")
+        ttk.Label(search_bar, text="搜索").pack(side="left")
+        search = ttk.Entry(search_bar, textvariable=self._search_var)
+        search.pack(side="left", padx=(6, 0), fill="x", expand=True)
         search.focus_set()
 
-        actions = [
+        actions = ttk.Frame(self, padding=(10, 0, 10, 4))
+        actions.pack(fill="x")
+        for text, command in [
             ("添加", self._add_account),
             ("编辑", self._edit_account),
             ("删除", self._delete_account),
             ("设为当前", self._set_active),
             ("复制用户名", self._copy_username),
             ("复制密码", self._copy_password),
-        ]
-        for column, (text, command) in enumerate(actions):
-            ttk.Button(toolbar, text=text, command=command).grid(
-                row=1, column=column, sticky="w", padx=(0, 6)
-            )
-
-        ttk.Button(toolbar, text="导入 CSV", command=self._import_csv).grid(
-            row=1, column=6, sticky="w", padx=(0, 6)
-        )
-        ttk.Button(toolbar, text="导出 CSV", command=self._export_csv).grid(
-            row=1, column=7, sticky="w"
-        )
-
-        toolbar.columnconfigure(1, weight=1)
+            ("导入 CSV", self._import_csv),
+            ("导出 CSV", self._export_csv),
+        ]:
+            ttk.Button(actions, text=text, command=command).pack(side="left", padx=(0, 6))
 
         list_frame = ttk.Frame(self, padding=(10, 0, 10, 6))
         list_frame.pack(fill="both", expand=True)
@@ -194,6 +214,79 @@ class MainWindow(tk.Tk):
             messagebox.showinfo("提示", "请先在列表中选择一个账号")
             return None
         return int(selection[0])
+
+    def _load_url(self) -> str:
+        saved = self._store.get_setting("login_url")
+        if saved:
+            return saved
+        self._store.set_setting("login_url", DEFAULT_LOGIN_URL)
+        return DEFAULT_LOGIN_URL
+
+    def _save_url(self) -> None:
+        self._store.set_setting("login_url", self._url_var.get().strip() or DEFAULT_LOGIN_URL)
+
+    def _open_and_login(self) -> None:
+        if self._login_busy:
+            return
+        account_id = self._selected_account_id()
+        if account_id is None:
+            return
+        account = self._store.get_account(account_id)
+        if account is None:
+            return
+        try:
+            password = self._store.get_password(account_id)
+        except EncryptionError as exc:
+            messagebox.showerror("错误", f"无法解密密码：{exc}")
+            return
+        url = self._url_var.get().strip() or DEFAULT_LOGIN_URL
+        self._save_url()
+        self._store.set_active_account_id(account_id)
+        self._refresh()
+        self._set_login_busy(True)
+        threading.Thread(
+            target=self._login_worker,
+            args=(url, account["username"], password),
+            daemon=True,
+        ).start()
+        self.after(150, self._poll_login_results)
+
+    def _login_worker(self, url: str, username: str, password: str) -> None:
+        try:
+            session = open_and_login(url, username, password)
+            self._login_queue.put(("ok", session, ""))
+        except Exception as exc:  # noqa: BLE001
+            self._login_queue.put(("error", None, str(exc)))
+
+    def _poll_login_results(self) -> None:
+        try:
+            kind, session, message = self._login_queue.get_nowait()
+        except queue.Empty:
+            self.after(150, self._poll_login_results)
+            return
+
+        self._set_login_busy(False)
+        if kind == "ok" and session is not None:
+            self._sessions.append(session)
+            self._status_var.set("登录成功，请在浏览器中继续操作")
+            messagebox.showinfo("登录成功", "已打开教务系统并完成登录。")
+        else:
+            self._status_var.set("登录失败")
+            messagebox.showerror("登录失败", message or "未知错误")
+
+    def _set_login_busy(self, busy: bool) -> None:
+        self._login_busy = busy
+        self._login_button.configure(state="disabled" if busy else "normal")
+
+    def _close_browsers(self) -> None:
+        for session in self._sessions:
+            session.close()
+        self._sessions.clear()
+        self._status_var.set("已关闭所有浏览器窗口")
+
+    def _on_close(self) -> None:
+        self._close_browsers()
+        self.destroy()
 
     def _add_account(self) -> None:
         dialog = AccountDialog(self, "添加账号")
