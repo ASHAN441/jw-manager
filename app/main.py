@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from .security import DpapiEncryptor
@@ -65,10 +66,19 @@ def default_db_path() -> Path:
     return base / "data" / "accounts.db"
 
 
+def icon_path() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys._MEIPASS) / "app.ico"  # type: ignore[attr-defined]
+    return Path(__file__).resolve().parent.parent / "app.ico"
+
+
 def main() -> None:
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)
     app.setStyleSheet(STYLESHEET)
+    icon = icon_path()
+    if icon.exists():
+        app.setWindowIcon(QIcon(str(icon)))
 
     store = AccountStore(default_db_path(), DpapiEncryptor())
     window = MainWindow(store)
