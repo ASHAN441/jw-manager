@@ -1,1 +1,1 @@
-playwright
+PySide6

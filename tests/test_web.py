@@ -1,13 +1,13 @@
-"""浏览器登录模块中纯逻辑部分的单元测试。"""
+"""与浏览器无关的纯逻辑单元测试。"""
 
 from __future__ import annotations
 
 import unittest
 
-from app.browser import DEFAULT_LOGIN_URL, SYSTEM_URLS, is_login_page_url
+from app.web import DEFAULT_LOGIN_URL, SYSTEM_URLS, is_login_page_url
 
 
-class BrowserHelpersTest(unittest.TestCase):
+class WebHelpersTest(unittest.TestCase):
     def test_is_login_page_url(self) -> None:
         self.assertTrue(
             is_login_page_url(

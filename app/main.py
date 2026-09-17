@@ -3,11 +3,48 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
 
 from .security import DpapiEncryptor
 from .storage import AccountStore
 from .ui.main_window import MainWindow
+
+
+STYLESHEET = """
+QMainWindow { background: #f5f6f8; }
+QLineEdit, QComboBox {
+    padding: 6px 8px;
+    border: 1px solid #e6e8eb;
+    border-radius: 6px;
+    background: #ffffff;
+}
+QListWidget {
+    border: 1px solid #e6e8eb;
+    border-radius: 8px;
+    background: #ffffff;
+}
+QListWidget::item { padding: 8px; border-radius: 6px; }
+QListWidget::item:selected { background: #e9f7ef; color: #1f2329; }
+QPushButton {
+    padding: 7px 12px;
+    border: 1px solid #e6e8eb;
+    border-radius: 6px;
+    background: #ffffff;
+}
+QPushButton:hover { background: #f3f4f6; }
+QPushButton#primary {
+    background: #2563eb;
+    color: #ffffff;
+    border: none;
+    font-weight: 600;
+    padding: 9px 12px;
+}
+QComboBox { padding: 6px 10px; }
+"""
 
 
 def default_db_path() -> Path:
@@ -18,9 +55,15 @@ def default_db_path() -> Path:
 
 
 def main() -> None:
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
+    app = QApplication(sys.argv)
+    app.setStyleSheet(STYLESHEET)
+
     store = AccountStore(default_db_path(), DpapiEncryptor())
+    window = MainWindow(store)
+    window.show()
     try:
-        window = MainWindow(store)
-        window.mainloop()
+        exit_code = app.exec()
     finally:
         store.close()
+    sys.exit(exit_code)
