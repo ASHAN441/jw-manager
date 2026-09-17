@@ -8,6 +8,9 @@ venv/
 # 本地用户数据（包含加密后的账号信息，禁止提交）
 data/
 
+# 导出的 PDF 等用户文件
+*.pdf
+
 # 测试与工具缓存
 .pytest_cache/
 .mypy_cache/

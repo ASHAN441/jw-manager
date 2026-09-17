@@ -176,6 +176,11 @@ class MainWindow(QMainWindow):
             grid.addWidget(button, index // 2, index % 2)
         side.addLayout(grid)
 
+        self._export_button = QPushButton("导出课表")
+        self._export_button.setObjectName("export")
+        self._export_button.clicked.connect(self._open_timetable)
+        side.addWidget(self._export_button)
+
         sidebar.setMinimumWidth(260)
         sidebar.setMaximumWidth(340)
 
@@ -205,9 +210,6 @@ class MainWindow(QMainWindow):
         self._url_combo.setCurrentText(self._load_url())
         self._url_combo.currentTextChanged.connect(self._save_url)
         bar_layout.addWidget(self._url_combo, 1)
-        self._timetable_button = QPushButton("获取课表")
-        self._timetable_button.clicked.connect(self._open_timetable)
-        bar_layout.addWidget(self._timetable_button)
         browser.addWidget(bar)
 
         self._webview = QWebEngineView()

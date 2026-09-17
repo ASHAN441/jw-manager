@@ -43,6 +43,13 @@ QPushButton#primary {
     font-weight: 600;
     padding: 9px 12px;
 }
+QPushButton#export {
+    background: #16a34a;
+    color: #ffffff;
+    border: none;
+    font-weight: 600;
+    padding: 9px 12px;
+}
 QComboBox { padding: 6px 10px; }
 """
 
