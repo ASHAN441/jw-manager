@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor
@@ -100,6 +101,7 @@ class MainWindow(QMainWindow):
         self._store = store
         self._login_in_progress = False
         self._pending_login: tuple[str, str] | None = None
+        self._pending_pdf_path: str | None = None
 
         self._login_timeout = QTimer(self)
         self._login_timeout.setSingleShot(True)
@@ -239,8 +241,45 @@ class MainWindow(QMainWindow):
         self._webview.reload()
 
     def _open_timetable(self) -> None:
+        nickname = ""
+        item = self._account_list.currentItem()
+        if item is not None:
+            account = self._store.get_account(int(item.data(Qt.ItemDataRole.UserRole)))
+            if account:
+                nickname = account["nickname"]
+        default_name = f"课表_{nickname}.pdf" if nickname else "课表.pdf"
+        path, _selected = QFileDialog.getSaveFileName(
+            self, "保存课表 PDF", default_name, "PDF 文件 (*.pdf)"
+        )
+        if not path:
+            return
+        if not path.lower().endswith(".pdf"):
+            path += ".pdf"
+        self._pending_pdf_path = path
         base = self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
         self._webview.load(QUrl(timetable_url(base)))
+
+    def _render_timetable_pdf(self) -> None:
+        path = self._pending_pdf_path
+        self._pending_pdf_path = None
+        if path is None:
+            return
+        if is_login_page_url(self._webview.url().toString()):
+            QMessageBox.warning(self, "提示", "请先登录后再下载课表 PDF")
+            return
+
+        def save_pdf(data: bytes | None) -> None:
+            if not data:
+                QMessageBox.warning(self, "下载失败", "生成 PDF 失败，请稍后重试")
+                return
+            try:
+                Path(path).write_bytes(bytes(data))
+            except OSError as exc:
+                QMessageBox.warning(self, "下载失败", f"保存失败：{exc}")
+                return
+            QMessageBox.information(self, "下载完成", f"课表 PDF 已保存：\n{path}")
+
+        self._page.printToPdf(save_pdf)
 
     def _refresh_accounts(self) -> None:
         query = self._search.text().strip().lower()
@@ -306,21 +345,28 @@ class MainWindow(QMainWindow):
         self._login_timeout.start(30000)
 
     def _on_load_finished(self, ok: bool) -> None:
-        if self._pending_login is None:
-            return
-        if not ok:
-            self._login_failed("页面加载失败，请检查系统地址和网络")
+        if self._pending_login is not None:
+            if not ok:
+                self._login_failed("页面加载失败，请检查系统地址和网络")
+                return
+
+            username, password = self._pending_login
+            self._pending_login = None
+            probe = (
+                "(function(){var d=document.getElementById('yzmDiv');"
+                "return !!(d && (d.offsetWidth>0||d.offsetHeight>0));})()"
+            )
+            self._page.runJavaScript(
+                probe, lambda need: self._after_captcha_probe(bool(need), username, password)
+            )
             return
 
-        username, password = self._pending_login
-        self._pending_login = None
-        probe = (
-            "(function(){var d=document.getElementById('yzmDiv');"
-            "return !!(d && (d.offsetWidth>0||d.offsetHeight>0));})()"
-        )
-        self._page.runJavaScript(
-            probe, lambda need: self._after_captcha_probe(bool(need), username, password)
-        )
+        if self._pending_pdf_path is not None:
+            if not ok:
+                self._pending_pdf_path = None
+                QMessageBox.warning(self, "下载失败", "课表页面加载失败，请检查网络")
+                return
+            QTimer.singleShot(2000, self._render_timetable_pdf)
 
     def _after_captcha_probe(self, need_captcha: bool, username: str, password: str) -> None:
         captcha: str | None = None
