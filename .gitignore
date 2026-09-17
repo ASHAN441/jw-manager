@@ -11,6 +11,11 @@ data/
 # 导出的 PDF 等用户文件
 *.pdf
 
+# PyInstaller 构建产物
+build/
+dist/
+*.spec
+
 # 测试与工具缓存
 .pytest_cache/
 .mypy_cache/

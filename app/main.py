@@ -58,7 +58,11 @@ def default_db_path() -> Path:
     override = os.environ.get("JIAOWU_DB_PATH")
     if override:
         return Path(override)
-    return Path(__file__).resolve().parent.parent / "data" / "accounts.db"
+    if getattr(sys, "frozen", False):
+        base = Path(sys.executable).resolve().parent
+    else:
+        base = Path(__file__).resolve().parent.parent
+    return base / "data" / "accounts.db"
 
 
 def main() -> None:
