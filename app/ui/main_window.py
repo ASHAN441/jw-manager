@@ -28,7 +28,11 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineScript
+from PySide6.QtWebEngineCore import (
+    QWebEngineDownloadRequest,
+    QWebEnginePage,
+    QWebEngineScript,
+)
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from ..security import EncryptionError
@@ -87,12 +91,21 @@ class AccountDialog(QDialog):
 
 
 class LoginPage(QWebEnginePage):
-    """拦截 JavaScript alert，把提示内容交给主窗口处理。"""
+    """拦截弹窗与新建窗口，交给主窗口处理。"""
 
     alert_received = Signal(str)
+    popup_requested = Signal(object)
 
     def javaScriptAlert(self, security_origin: QUrl, msg: str) -> None:
         self.alert_received.emit(msg)
+
+    def createWindow(self, _window_type) -> QWebEnginePage:
+        view = QWebEngineView()
+        view.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        popup_page = QWebEnginePage(self.profile(), view)
+        view.setPage(popup_page)
+        self.popup_requested.emit(view)
+        return popup_page
 
 
 class MainWindow(QMainWindow):
@@ -102,6 +115,8 @@ class MainWindow(QMainWindow):
         self._login_in_progress = False
         self._pending_login: tuple[str, str] | None = None
         self._pending_pdf_path: str | None = None
+        self._export_state: str | None = None
+        self._export_popup: QWebEngineView | None = None
 
         self._login_timeout = QTimer(self)
         self._login_timeout.setSingleShot(True)
@@ -202,6 +217,8 @@ class MainWindow(QMainWindow):
         self._webview.loadFinished.connect(self._on_load_finished)
         self._webview.urlChanged.connect(self._on_url_changed)
         self._page.alert_received.connect(self._on_alert)
+        self._page.popup_requested.connect(self._on_popup)
+        self._page.profile().downloadRequested.connect(self._on_download_requested)
         browser.addWidget(self._webview, 1)
 
         splitter.addWidget(sidebar)
@@ -226,7 +243,6 @@ class MainWindow(QMainWindow):
             "el=el.parentNode;"
             "}"
             "},true);"
-            "window.open=function(url){if(typeof url==='string'&&url){window.location.href=url;}return null;};"
             "})();"
         )
         return script
@@ -256,30 +272,60 @@ class MainWindow(QMainWindow):
         if not path.lower().endswith(".pdf"):
             path += ".pdf"
         self._pending_pdf_path = path
+        self._export_state = "loading_timetable"
         base = self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
         self._webview.load(QUrl(timetable_url(base)))
 
-    def _render_timetable_pdf(self) -> None:
-        path = self._pending_pdf_path
+    def _trigger_export_click(self) -> None:
+        script = (
+            "(function(){var b=document.getElementById('shcPDF');"
+            "if(b){b.click();return 'clicked';}return 'no-button';})()"
+        )
+        self._page.runJavaScript(script, self._on_export_clicked)
+
+    def _on_export_clicked(self, result: object) -> None:
+        if result != "no-button":
+            return
+        self._export_state = None
         self._pending_pdf_path = None
-        if path is None:
-            return
-        if is_login_page_url(self._webview.url().toString()):
-            QMessageBox.warning(self, "提示", "请先登录后再下载课表 PDF")
-            return
+        QMessageBox.warning(self, "下载失败", "未找到导出 PDF 按钮")
 
-        def save_pdf(data: bytes | None) -> None:
-            if not data:
-                QMessageBox.warning(self, "下载失败", "生成 PDF 失败，请稍后重试")
-                return
+    def _on_popup(self, view: QWebEngineView) -> None:
+        if self._export_state == "exporting":
+            self._export_popup = view
+        else:
+            view.setWindowTitle("教务系统")
+            view.resize(1100, 720)
+            view.show()
+
+    def _on_download_requested(self, download: QWebEngineDownloadRequest) -> None:
+        target = Path(self._pending_pdf_path) if self._pending_pdf_path else None
+        self._pending_pdf_path = None
+        if target is None:
+            target = Path.home() / "Downloads" / (
+                download.suggestedFileName() or "download.pdf"
+            )
+        download.setDownloadDirectory(str(target.parent))
+        download.setDownloadFileName(target.name)
+        download.accept()
+        download.isFinishedChanged.connect(
+            lambda d=download, p=str(target): self._on_download_finished(d, p)
+        )
+
+    def _on_download_finished(
+        self, download: QWebEngineDownloadRequest, path: str
+    ) -> None:
+        if self._export_popup is not None:
             try:
-                Path(path).write_bytes(bytes(data))
-            except OSError as exc:
-                QMessageBox.warning(self, "下载失败", f"保存失败：{exc}")
-                return
+                self._export_popup.close()
+            except Exception:  # noqa: BLE001
+                pass
+            self._export_popup = None
+        self._export_state = None
+        if download.state() == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
             QMessageBox.information(self, "下载完成", f"课表 PDF 已保存：\n{path}")
-
-        self._page.printToPdf(save_pdf)
+        else:
+            QMessageBox.warning(self, "下载未完成", "PDF 下载未完成，请重试")
 
     def _refresh_accounts(self) -> None:
         query = self._search.text().strip().lower()
@@ -361,12 +407,19 @@ class MainWindow(QMainWindow):
             )
             return
 
-        if self._pending_pdf_path is not None:
+        if self._export_state == "loading_timetable":
             if not ok:
+                self._export_state = None
                 self._pending_pdf_path = None
                 QMessageBox.warning(self, "下载失败", "课表页面加载失败，请检查网络")
                 return
-            QTimer.singleShot(2000, self._render_timetable_pdf)
+            if is_login_page_url(self._webview.url().toString()):
+                self._export_state = None
+                self._pending_pdf_path = None
+                QMessageBox.warning(self, "提示", "请先登录后再下载课表 PDF")
+                return
+            self._export_state = "exporting"
+            QTimer.singleShot(1500, self._trigger_export_click)
 
     def _after_captcha_probe(self, need_captcha: bool, username: str, password: str) -> None:
         captcha: str | None = None
