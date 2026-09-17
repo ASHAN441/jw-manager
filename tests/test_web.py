@@ -32,7 +32,8 @@ class WebHelpersTest(unittest.TestCase):
         url = timetable_url("http://192.168.186.200/jwglxt/xtgl/login_slogin.html")
         self.assertEqual(
             url,
-            "http://192.168.186.200/jwglxt/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151",
+            "http://192.168.186.200/jwglxt/kbcx/xskbcx_cxXskbcxIndex.html"
+            "?gnmkdm=N2151&layout=default",
         )
 
 

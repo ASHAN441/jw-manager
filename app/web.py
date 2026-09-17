@@ -10,8 +10,8 @@ SYSTEM_URLS = [
 ]
 
 DEFAULT_LOGIN_URL = SYSTEM_URLS[0][1]
-TIMETABLE_PATH = "/kbcx/xskbcx_cxXsKb.html"
-TIMETABLE_GNMKDM = "N2151"
+TIMETABLE_PATH = "/kbcx/xskbcx_cxXskbcxIndex.html"
+TIMETABLE_QUERY = "gnmkdm=N2151&layout=default"
 
 
 def is_login_page_url(url: str) -> bool:
@@ -26,5 +26,5 @@ def timetable_url(login_url: str) -> str:
     if "/xtgl/" in parts.path:
         prefix = parts.path.split("/xtgl/")[0]
     return urlunsplit(
-        (parts.scheme, parts.netloc, f"{prefix}{TIMETABLE_PATH}", f"gnmkdm={TIMETABLE_GNMKDM}", "")
+        (parts.scheme, parts.netloc, f"{prefix}{TIMETABLE_PATH}", TIMETABLE_QUERY, "")
     )
