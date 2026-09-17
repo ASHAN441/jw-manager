@@ -114,7 +114,6 @@ class MainWindow(QMainWindow):
         self._store = store
         self._login_in_progress = False
         self._pending_login: tuple[str, str] | None = None
-        self._pending_pdf_path: str | None = None
         self._export_state: str | None = None
         self._export_popup: QWebEngineView | None = None
 
@@ -259,21 +258,6 @@ class MainWindow(QMainWindow):
         self._webview.reload()
 
     def _open_timetable(self) -> None:
-        nickname = ""
-        item = self._account_list.currentItem()
-        if item is not None:
-            account = self._store.get_account(int(item.data(Qt.ItemDataRole.UserRole)))
-            if account:
-                nickname = account["nickname"]
-        default_name = f"课表_{nickname}.pdf" if nickname else "课表.pdf"
-        path, _selected = QFileDialog.getSaveFileName(
-            self, "保存课表 PDF", default_name, "PDF 文件 (*.pdf)"
-        )
-        if not path:
-            return
-        if not path.lower().endswith(".pdf"):
-            path += ".pdf"
-        self._pending_pdf_path = path
         self._export_state = "loading_timetable"
         base = self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
         self._webview.load(QUrl(timetable_url(base)))
@@ -289,7 +273,6 @@ class MainWindow(QMainWindow):
         if result != "no-button":
             return
         self._export_state = None
-        self._pending_pdf_path = None
         QMessageBox.warning(self, "下载失败", "未找到导出 PDF 按钮")
 
     def _on_popup(self, view: QWebEngineView) -> None:
@@ -301,12 +284,10 @@ class MainWindow(QMainWindow):
             view.show()
 
     def _on_download_requested(self, download: QWebEngineDownloadRequest) -> None:
-        target = Path(self._pending_pdf_path) if self._pending_pdf_path else None
-        self._pending_pdf_path = None
-        if target is None:
-            target = Path.home() / "Downloads" / (
-                download.suggestedFileName() or "download.pdf"
-            )
+        target = Path.home() / "Downloads" / (
+            download.suggestedFileName() or "download.pdf"
+        )
+        target.parent.mkdir(parents=True, exist_ok=True)
         download.setDownloadDirectory(str(target.parent))
         download.setDownloadFileName(target.name)
         download.accept()
@@ -412,12 +393,10 @@ class MainWindow(QMainWindow):
         if self._export_state == "loading_timetable":
             if not ok:
                 self._export_state = None
-                self._pending_pdf_path = None
                 QMessageBox.warning(self, "下载失败", "课表页面加载失败，请检查网络")
                 return
             if is_login_page_url(self._webview.url().toString()):
                 self._export_state = None
-                self._pending_pdf_path = None
                 QMessageBox.warning(self, "提示", "请先登录后再下载课表 PDF")
                 return
             self._export_state = "exporting"
