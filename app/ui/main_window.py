@@ -284,9 +284,18 @@ class MainWindow(QMainWindow):
             view.show()
 
     def _on_download_requested(self, download: QWebEngineDownloadRequest) -> None:
-        target = Path.home() / "Downloads" / (
-            download.suggestedFileName() or "download.pdf"
+        suggested = download.suggestedFileName() or "课表.pdf"
+        initial_path = str(Path.home() / "Downloads" / suggested)
+        chosen, _selected = QFileDialog.getSaveFileName(
+            self, "保存课表 PDF", initial_path, "PDF 文件 (*.pdf)"
         )
+        if not chosen:
+            download.cancel()
+            self._reset_export()
+            return
+        if not chosen.lower().endswith(".pdf"):
+            chosen += ".pdf"
+        target = Path(chosen)
         target.parent.mkdir(parents=True, exist_ok=True)
         download.setDownloadDirectory(str(target.parent))
         download.setDownloadFileName(target.name)
@@ -295,9 +304,7 @@ class MainWindow(QMainWindow):
             lambda d=download, p=str(target): self._on_download_finished(d, p)
         )
 
-    def _on_download_finished(
-        self, download: QWebEngineDownloadRequest, path: str
-    ) -> None:
+    def _reset_export(self) -> None:
         if self._export_popup is not None:
             try:
                 self._export_popup.close()
@@ -305,6 +312,11 @@ class MainWindow(QMainWindow):
                 pass
             self._export_popup = None
         self._export_state = None
+
+    def _on_download_finished(
+        self, download: QWebEngineDownloadRequest, path: str
+    ) -> None:
+        self._reset_export()
         if download.state() == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
             QMessageBox.information(self, "下载完成", f"课表 PDF 已保存：\n{path}")
         else:
