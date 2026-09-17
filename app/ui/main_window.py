@@ -27,12 +27,12 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from PySide6.QtWebEngineCore import QWebEnginePage
+from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineScript
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from ..security import EncryptionError
 from ..storage import AccountStore
-from ..web import DEFAULT_LOGIN_URL, SYSTEM_URLS, is_login_page_url
+from ..web import DEFAULT_LOGIN_URL, SYSTEM_URLS, is_login_page_url, timetable_url
 
 
 class AccountDialog(QDialog):
@@ -188,11 +188,15 @@ class MainWindow(QMainWindow):
         self._url_combo.setCurrentText(self._load_url())
         self._url_combo.currentTextChanged.connect(self._save_url)
         bar_layout.addWidget(self._url_combo, 1)
+        self._timetable_button = QPushButton("获取课表")
+        self._timetable_button.clicked.connect(self._open_timetable)
+        bar_layout.addWidget(self._timetable_button)
         browser.addWidget(bar)
 
         self._webview = QWebEngineView()
         self._page = LoginPage(self)
         self._webview.setPage(self._page)
+        self._page.scripts().insert(self._new_tab_script())
         self._webview.loadFinished.connect(self._on_load_finished)
         self._webview.urlChanged.connect(self._on_url_changed)
         self._page.alert_received.connect(self._on_alert)
@@ -204,6 +208,27 @@ class MainWindow(QMainWindow):
         splitter.setStretchFactor(1, 1)
         splitter.setSizes([300, 820])
 
+    def _new_tab_script(self) -> QWebEngineScript:
+        script = QWebEngineScript()
+        script.setName("open-links-in-place")
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
+        script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        script.setRunsOnSubFrames(True)
+        script.setSourceCode(
+            "(function(){"
+            "document.addEventListener('click',function(e){"
+            "var el=e.target;"
+            "while(el&&el!==document){"
+            "if(el.tagName&&el.tagName.toLowerCase()==='a'&&el.getAttribute('target')==='_blank'){"
+            "el.setAttribute('target','_self');break;}"
+            "el=el.parentNode;"
+            "}"
+            "},true);"
+            "window.open=function(url){if(typeof url==='string'&&url){window.location.href=url;}return null;};"
+            "})();"
+        )
+        return script
+
     def _webview_back(self) -> None:
         self._webview.back()
 
@@ -212,6 +237,10 @@ class MainWindow(QMainWindow):
 
     def _webview_reload(self) -> None:
         self._webview.reload()
+
+    def _open_timetable(self) -> None:
+        base = self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
+        self._webview.load(QUrl(timetable_url(base)))
 
     def _refresh_accounts(self) -> None:
         query = self._search.text().strip().lower()

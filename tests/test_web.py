@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from app.web import DEFAULT_LOGIN_URL, SYSTEM_URLS, is_login_page_url
+from app.web import DEFAULT_LOGIN_URL, SYSTEM_URLS, is_login_page_url, timetable_url
 
 
 class WebHelpersTest(unittest.TestCase):
@@ -27,6 +27,13 @@ class WebHelpersTest(unittest.TestCase):
     def test_presets_are_login_pages(self) -> None:
         for _label, url in SYSTEM_URLS:
             self.assertTrue(is_login_page_url(url), url)
+
+    def test_timetable_url_uses_same_host(self) -> None:
+        url = timetable_url("http://192.168.186.200/jwglxt/xtgl/login_slogin.html")
+        self.assertEqual(
+            url,
+            "http://192.168.186.200/jwglxt/kbcx/xskbcx_cxXsKb.html?gnmkdm=N2151",
+        )
 
 
 if __name__ == "__main__":
