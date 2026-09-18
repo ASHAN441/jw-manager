@@ -18,6 +18,10 @@ class MetaTest(unittest.TestCase):
         self.assertTrue(meta.DEVELOPER)
         self.assertIn(meta.DEVELOPER, meta.COPYRIGHT)
 
+    def test_email_format(self) -> None:
+        self.assertIn("@", meta.EMAIL)
+        self.assertIn(".", meta.EMAIL.split("@")[1])
+
 
 if __name__ == "__main__":
     unittest.main()

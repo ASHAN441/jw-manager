@@ -35,7 +35,7 @@ from PySide6.QtWebEngineCore import (
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
-from ..meta import APP_NAME, APP_VERSION, DEVELOPER
+from ..meta import APP_NAME, APP_VERSION, DEVELOPER, EMAIL
 from ..security import EncryptionError
 from ..storage import AccountStore
 from ..web import DEFAULT_LOGIN_URL, SYSTEM_URLS, is_login_page_url, timetable_url
@@ -272,6 +272,7 @@ class MainWindow(QMainWindow):
             f"<h3>{APP_NAME}</h3>"
             f"<p>版本：v{APP_VERSION}</p>"
             f"<p>开发者：{DEVELOPER}</p>"
+            f"<p>邮箱：{EMAIL}</p>"
             f"<p>© 2026 {DEVELOPER} · 保留所有权利</p>"
         )
         QMessageBox.about(self, f"关于 {APP_NAME}", text)
