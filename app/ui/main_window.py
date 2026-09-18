@@ -35,6 +35,7 @@ from PySide6.QtWebEngineCore import (
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
+from ..meta import APP_NAME, APP_VERSION, DEVELOPER
 from ..security import EncryptionError
 from ..storage import AccountStore
 from ..web import DEFAULT_LOGIN_URL, SYSTEM_URLS, is_login_page_url, timetable_url
@@ -129,7 +130,7 @@ class MainWindow(QMainWindow):
         self._clipboard_timer.setSingleShot(True)
         self._clipboard_timer.timeout.connect(self._clear_clipboard)
 
-        self.setWindowTitle("教务系统管理器")
+        self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
         self.resize(1120, 720)
         self._build_ui()
         self._refresh_accounts()
@@ -179,6 +180,10 @@ class MainWindow(QMainWindow):
         self._export_button.setObjectName("export")
         self._export_button.clicked.connect(self._open_timetable)
         side.addWidget(self._export_button)
+
+        self._about_button = QPushButton("关于")
+        self._about_button.clicked.connect(self._show_about)
+        side.addWidget(self._about_button)
 
         sidebar.setMinimumWidth(260)
         sidebar.setMaximumWidth(340)
@@ -261,6 +266,15 @@ class MainWindow(QMainWindow):
         self._export_state = "loading_timetable"
         base = self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
         self._webview.load(QUrl(timetable_url(base)))
+
+    def _show_about(self) -> None:
+        text = (
+            f"<h3>{APP_NAME}</h3>"
+            f"<p>版本：v{APP_VERSION}</p>"
+            f"<p>开发者：{DEVELOPER}</p>"
+            f"<p>© 2026 {DEVELOPER} · 保留所有权利</p>"
+        )
+        QMessageBox.about(self, f"关于 {APP_NAME}", text)
 
     def _trigger_export_click(self) -> None:
         script = (
