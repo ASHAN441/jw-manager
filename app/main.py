@@ -16,18 +16,20 @@ from .ui.main_window import MainWindow
 
 
 STYLESHEET = """
-* { font-family: "Microsoft YaHei"; }
+* { font-family: "Microsoft YaHei"; color: #1f2329; }
 QMainWindow { background: #f5f6f8; }
 QLineEdit, QComboBox {
     padding: 6px 8px;
     border: 1px solid #e6e8eb;
     border-radius: 6px;
     background: #ffffff;
+    color: #1f2329;
 }
 QListWidget {
     border: 1px solid #e6e8eb;
     border-radius: 8px;
     background: #ffffff;
+    color: #1f2329;
 }
 QListWidget::item { padding: 8px; border-radius: 6px; }
 QListWidget::item:selected { background: #e9f7ef; color: #1f2329; }
@@ -36,6 +38,7 @@ QPushButton {
     border: 1px solid #e6e8eb;
     border-radius: 6px;
     background: #ffffff;
+    color: #1f2329;
 }
 QPushButton:hover { background: #f3f4f6; }
 QPushButton#primary {
@@ -91,6 +94,7 @@ def _setup_fonts(app: QApplication) -> None:
 def main() -> None:
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)
+    app.setStyle("Fusion")
     app.setStyleSheet(STYLESHEET)
     _setup_fonts(app)
     icon = icon_path()
