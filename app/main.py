@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QFont, QFontDatabase, QIcon
 from PySide6.QtWidgets import QApplication
 
 from .security import DpapiEncryptor
@@ -16,6 +16,7 @@ from .ui.main_window import MainWindow
 
 
 STYLESHEET = """
+* { font-family: "Microsoft YaHei"; }
 QMainWindow { background: #f5f6f8; }
 QLineEdit, QComboBox {
     padding: 6px 8px;
@@ -72,10 +73,26 @@ def icon_path() -> Path:
     return Path(__file__).resolve().parent.parent / "app.ico"
 
 
+def _asset_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys._MEIPASS)  # type: ignore[attr-defined]
+    return Path(__file__).resolve().parent.parent / "assets"
+
+
+def _setup_fonts(app: QApplication) -> None:
+    base = _asset_dir()
+    for name in ("msyh.ttc", "msyhbd.ttc"):
+        path = base / name
+        if path.exists():
+            QFontDatabase.addApplicationFont(str(path))
+    app.setFont(QFont("Microsoft YaHei", 10))
+
+
 def main() -> None:
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)
     app.setStyleSheet(STYLESHEET)
+    _setup_fonts(app)
     icon = icon_path()
     if icon.exists():
         app.setWindowIcon(QIcon(str(icon)))
