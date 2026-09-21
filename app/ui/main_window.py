@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QCloseEvent, QColor
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -117,6 +117,7 @@ class MainWindow(QMainWindow):
         self._pending_login: tuple[str, str] | None = None
         self._export_state: str | None = None
         self._export_popup: QWebEngineView | None = None
+        self._popups: list[QWebEngineView] = []
 
         self._login_timeout = QTimer(self)
         self._login_timeout.setSingleShot(True)
@@ -291,12 +292,28 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(self, "下载失败", "未找到导出 PDF 按钮")
 
     def _on_popup(self, view: QWebEngineView) -> None:
+        self._popups.append(view)
+        view.destroyed.connect(lambda *_args, v=view: self._forget_popup(v))
         if self._export_state == "exporting":
             self._export_popup = view
-        else:
-            view.setWindowTitle("教务系统")
-            view.resize(1100, 720)
-            view.show()
+            return
+        view.setWindowTitle(f"{APP_NAME} - 教务系统")
+        view.resize(1120, 720)
+        view.show()
+
+    def _forget_popup(self, view: QWebEngineView) -> None:
+        self._popups = [item for item in self._popups if item is not view]
+        if self._export_popup is view:
+            self._export_popup = None
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        for view in list(self._popups):
+            try:
+                view.close()
+            except Exception:  # noqa: BLE001
+                pass
+        self._popups.clear()
+        super().closeEvent(event)
 
     def _on_download_requested(self, download: QWebEngineDownloadRequest) -> None:
         suggested = download.suggestedFileName() or "课表.pdf"
