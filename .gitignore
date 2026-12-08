@@ -17,7 +17,6 @@ assets/
 # PyInstaller 构建产物
 build/
 dist/
-*.spec
 
 # 测试与工具缓存
 .pytest_cache/

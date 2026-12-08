@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QFontDatabase, QIcon
 from PySide6.QtWidgets import QApplication
 
+from .meta import APP_NAME, APP_VERSION
 from .security import DpapiEncryptor
 from .storage import AccountStore
 from .ui.main_window import MainWindow
@@ -94,6 +95,8 @@ def _setup_fonts(app: QApplication) -> None:
 def main() -> None:
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(APP_VERSION)
     app.setStyle("Fusion")
     app.setStyleSheet(STYLESHEET)
     _setup_fonts(app)
