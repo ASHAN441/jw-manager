@@ -18,6 +18,9 @@ assets/
 build/
 dist/
 
+# WorkBuddy 工作区数据（本地记忆等）
+.workbuddy/
+
 # 测试与工具缓存
 .pytest_cache/
 .mypy_cache/
