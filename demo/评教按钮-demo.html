@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>评教按钮 · 交互演示</title>
+<style>
+  :root {
+    --bg: #eef2f7;
+    --win: #f5f6f8;
+    --panel: #ffffff;
+    --text: #1f2329;
+    --muted: #6b7280;
+    --line: #e6e8eb;
+    --primary: #2563eb;
+    --green: #16a34a;
+    --amber: #c2410c;
+    --red: #dc3545;
+    --radius: 8px;
+    --shadow: 0 20px 50px rgba(15, 23, 42, 0.16);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+    color: var(--text);
+    background: linear-gradient(160deg, #f0f4f9 0%, #e7edf5 55%, #dfe7f0 100%);
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select { font-family: inherit; }
+  button { cursor: pointer; }
+  .stage {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 28px 20px 44px;
+  }
+
+  /* ---------- 应用窗口 ---------- */
+  .window {
+    width: 1180px;
+    max-width: 100%;
+    background: var(--win);
+    border: 1px solid #dce2ea;
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    position: relative;
+  }
+  .titlebar {
+    height: 40px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    background: #ffffff;
+    border-bottom: 1px solid var(--line);
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .brand { display: flex; align-items: center; gap: 8px; color: #374151; }
+  .logo {
+    width: 20px; height: 20px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--primary); color: #fff;
+    border-radius: 5px; font-size: 11px; font-weight: 700;
+  }
+  .brand .ver { color: #9aa1ab; font-size: 11.5px; }
+  .demo-badge {
+    margin-left: auto;
+    background: #fff7e6;
+    border: 1px solid #fde68a;
+    color: #b45309;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .win-controls { display: flex; gap: 14px; margin-left: 14px; color: #9aa1ab; font-size: 13px; }
+  .win-controls span { line-height: 1; }
+
+  .body { display: flex; height: 720px; }
+
+  /* ---------- 侧边栏 ---------- */
+  .sidebar {
+    width: 290px;
+    flex: none;
+    background: var(--win);
+    border-right: 1px solid var(--line);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .search-wrap {
+    display: flex; align-items: center; gap: 6px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 0 9px;
+    height: 34px;
+  }
+  .search-wrap svg { flex: none; color: #9aa1ab; }
+  .search-wrap input {
+    border: 0; outline: 0; background: transparent;
+    width: 100%; font-size: 12.5px; color: var(--text);
+  }
+  .search-wrap input::placeholder { color: #9aa1ab; }
+
+  .accounts {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 4px;
+  }
+  .account {
+    display: flex; align-items: center; gap: 9px;
+    padding: 8px 7px;
+    border-radius: 6px;
+    font-size: 12.5px;
+  }
+  .account + .account { margin-top: 2px; }
+  .account.active { background: #e9f7ef; }
+  .avatar {
+    width: 30px; height: 30px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    background: #e8f0fe; color: #1d4ed8;
+    border-radius: 50%; font-size: 12px; font-weight: 700;
+  }
+  .account.active .avatar { background: #d1fae5; color: #047857; }
+  .acc-name { font-weight: 600; color: #1f2329; }
+  .account.active .acc-name { color: #065f46; }
+  .star { color: var(--green); font-size: 11px; margin-left: 2px; }
+  .acc-user { color: #8a94a6; font-size: 11px; margin-top: 1px; }
+
+  .btn {
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--text);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 12.5px;
+    line-height: 1.2;
+    transition: background .15s ease, box-shadow .15s ease, transform .05s ease;
+  }
+  .btn:hover { background: #f3f4f6; }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: #1d4ed8; }
+  .btn.export { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+  .btn.export:hover { background: #12813d; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+
+  .eval-wrap { position: relative; }
+  .eval {
+    width: 100%;
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    background: var(--amber); border-color: var(--amber);
+    color: #fff; font-weight: 700;
+    padding: 9px 10px;
+    letter-spacing: .5px;
+  }
+  .eval:hover { background: #9a3412; }
+  .eval .badge {
+    background: rgba(255, 255, 255, .22);
+    border: 1px solid rgba(255, 255, 255, .32);
+    color: #fff;
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 999px;
+    letter-spacing: .5px;
+  }
+  .eval.pulse { animation: evalPulse 2.2s infinite; }
+  @keyframes evalPulse {
+    0% { box-shadow: 0 0 0 0 rgba(194, 65, 12, .42); }
+    70% { box-shadow: 0 0 0 9px rgba(194, 65, 12, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(194, 65, 12, 0); }
+  }
+  .eval-hint {
+    margin: 5px 0 0;
+    text-align: center;
+    font-size: 10.5px;
+    color: #9a6b52;
+  }
+
+  /* ---------- 浏览器区域 ---------- */
+  .browser {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    position: relative;
+  }
+  .toolbar {
+    height: 44px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--line);
+    background: #fff;
+  }
+  .nav {
+    width: 32px; height: 30px;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid var(--line); border-radius: 6px;
+    background: #fff; color: #4b5563; font-size: 15px;
+  }
+  .nav:hover { background: #f3f4f6; }
+  .url {
+    flex: 1;
+    height: 30px;
+    display: flex; align-items: center;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    font-size: 11.5px;
+    color: #4b5563;
+    background: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .view { flex: 1; min-height: 0; overflow: auto; background: #f7f8fa; }
+
+  /* ---------- 首页 ---------- */
+  .page { padding: 22px 24px 90px; min-height: 100%; }
+  .home-head {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    padding-bottom: 14px;
+    border-bottom: 1px solid #e5e7eb;
+    margin-bottom: 18px;
+  }
+  .home-head h1 { margin: 0 0 4px; font-size: 20px; font-weight: 700; }
+  .home-head p { margin: 0; font-size: 12px; color: var(--muted); }
+  .login-chip {
+    font-size: 11.5px; color: #067647;
+    background: #ecfdf3; border: 1px solid #abefc6;
+    padding: 3px 9px; border-radius: 999px;
+  }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .tile {
+    display: flex; align-items: center; gap: 11px;
+    background: #fff; border: 1px solid var(--line);
+    border-radius: 10px; padding: 14px;
+    transition: box-shadow .15s ease, transform .15s ease;
+    cursor: pointer;
+  }
+  .tile:hover { box-shadow: 0 8px 18px rgba(15, 23, 42, .08); transform: translateY(-1px); }
+  .tile-icon {
+    width: 38px; height: 38px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 9px;
+  }
+  .tile-icon.blue { background: #e8f0fe; color: #1d4ed8; }
+  .tile-icon.green { background: #e9f7ef; color: #047857; }
+  .tile-icon.amber { background: #fff3e6; color: #b45309; }
+  .tile b { display: block; font-size: 13px; margin-bottom: 2px; }
+  .tile small { color: var(--muted); font-size: 11px; }
+
+  .notice {
+    margin-top: 16px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-left: 3px solid #f59e0b;
+    border-radius: 8px;
+    padding: 12px 14px;
+    font-size: 12.5px;
+    color: #4b5563;
+    display: flex; gap: 10px; align-items: center;
+  }
+  .notice b { color: #92400e; }
+  .notice .spacer { flex: 1; }
+  .notice button {
+    border: 1px solid #fcd34d; background: #fffbeb; color: #92400e;
+    border-radius: 6px; font-size: 12px; padding: 5px 10px;
+  }
+
+  /* ---------- 评教页 ---------- */
+  .page-head {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    padding-bottom: 11px;
+    border-bottom: 2px solid #e5e7eb;
+    margin-bottom: 14px;
+    gap: 12px;
+  }
+  .page-title { margin: 0 0 3px; font-size: 19px; font-weight: 700; }
+  .page-sub { margin: 0; font-size: 11.5px; color: var(--muted); }
+  .pager { font-size: 11.5px; color: #4b5563; white-space: nowrap; }
+  .pager select {
+    border: 1px solid var(--line); border-radius: 5px;
+    padding: 3px 5px; font-size: 11.5px; background: #fff; color: var(--text);
+    outline: none;
+  }
+  .pager select.flash { box-shadow: 0 0 0 3px rgba(37, 99, 235, .25); border-color: #93c5fd; }
+
+  .eval-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 14px; align-items: start; }
+  .teacher-list {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: auto;
+    max-height: 560px;
+  }
+  .teacher {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 9px 10px;
+    border-bottom: 1px solid #f0f1f3;
+    font-size: 12.5px;
+    transition: background .2s ease;
+  }
+  .teacher:last-child { border-bottom: 0; }
+  .teacher.active { background: #eef4ff; box-shadow: inset 3px 0 0 var(--primary); }
+  .teacher.done { opacity: .55; }
+  .t-name { font-weight: 600; }
+  .t-course { color: var(--muted); font-size: 10.5px; margin-top: 1px; }
+  .chip {
+    flex: none;
+    font-size: 10.5px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+  }
+  .chip.todo { background: #fff7e6; color: #b45309; border-color: #fde68a; }
+  .chip.done { background: #ecfdf3; color: #067647; border-color: #abefc6; }
+
+  .form-card {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 14px 16px 16px;
+  }
+  .form-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    padding-bottom: 8px; border-bottom: 1px solid #eef0f2; margin-bottom: 4px;
+  }
+  .form-head b { font-size: 13px; }
+  .form-head span { font-size: 11px; color: var(--muted); }
+  .indicator {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 7px 0;
+    border-bottom: 1px dashed #eef0f2;
+    font-size: 12px;
+  }
+  .indicator:last-child { border-bottom: 0; }
+  .i-name { color: #374151; }
+  .radios { display: flex; gap: 12px; flex: none; }
+  .radio {
+    display: inline-flex; align-items: center; gap: 3px;
+    font-size: 11.5px; color: #4b5563; cursor: default;
+  }
+  .radio input { accent-color: var(--green); margin: 0; }
+  .submit-row { display: flex; justify-content: flex-end; margin-top: 12px; }
+  .submit-row .btn { min-width: 86px; }
+
+  /* ---------- 加载 ---------- */
+  .loading {
+    height: 100%;
+    min-height: 420px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; color: var(--muted); font-size: 12.5px;
+  }
+  .spinner {
+    width: 26px; height: 26px;
+    border: 3px solid #dbe3ee;
+    border-top-color: var(--primary);
+    border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- 脚本悬浮面板 ---------- */
+  .assistant {
+    position: absolute;
+    right: 16px; bottom: 16px;
+    width: 262px;
+    background: #222222;
+    color: #fff;
+    border-radius: 8px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+    padding: 14px;
+    z-index: 30;
+    opacity: 0;
+    transform: translateY(10px);
+    pointer-events: none;
+    transition: opacity .25s ease, transform .25s ease;
+  }
+  .assistant.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
+  .assistant h4 { margin: 0 0 10px; font-size: 12.5px; font-weight: 600; }
+  .assistant h4 small { color: #9ca3af; font-weight: 400; margin-left: 4px; }
+  .assistant .btns { display: flex; gap: 8px; }
+  .assistant .btns button {
+    flex: 1; border: 0; border-radius: 4px;
+    padding: 7px 0; font-size: 12px; font-weight: 700; color: #fff;
+  }
+  #startBtn { background: #28a745; }
+  #startBtn:hover { background: #218838; }
+  #stopBtn { background: #dc3545; }
+  #stopBtn:hover { background: #c82333; }
+  .assistant .btns button:disabled { opacity: .45; cursor: not-allowed; }
+  .assistant .status { margin-top: 9px; font-size: 11px; color: #aaaaaa; min-height: 15px; line-height: 1.5; }
+  .assistant .progress { margin-top: 8px; height: 3px; background: #3a3a3a; border-radius: 2px; overflow: hidden; }
+  .assistant .progress i { display: block; height: 100%; width: 0; background: #28a745; transition: width .25s ease; }
+
+  /* ---------- 提示与弹窗 ---------- */
+  .toast {
+    position: absolute;
+    top: 56px; left: 50%;
+    transform: translate(-50%, -8px);
+    background: #111827;
+    color: #fff;
+    font-size: 12px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, .2);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .22s ease, transform .22s ease;
+    z-index: 50;
+    white-space: nowrap;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  .modal-mask {
+    position: absolute; inset: 0;
+    background: rgba(17, 24, 39, .42);
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; pointer-events: none;
+    transition: opacity .18s ease;
+    z-index: 60;
+    padding: 20px;
+  }
+  .modal-mask.show { opacity: 1; pointer-events: auto; }
+  .modal {
+    width: 460px; max-width: 100%;
+    background: #fff;
+    border-radius: 10px;
+    box-shadow: 0 20px 50px rgba(15, 23, 42, .28);
+    padding: 20px 20px 16px;
+    transform: translateY(6px);
+    transition: transform .18s ease;
+  }
+  .modal-mask.show .modal { transform: translateY(0); }
+  .modal-icon {
+    width: 38px; height: 38px;
+    display: flex; align-items: center; justify-content: center;
+    background: #fff3e6; color: #b45309;
+    border-radius: 9px;
+    margin-bottom: 10px;
+  }
+  .modal h3 { margin: 0 0 8px; font-size: 15.5px; }
+  .modal p { margin: 0 0 8px; font-size: 12.5px; line-height: 1.7; color: #4b5563; }
+  .modal p.warn { color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 8px 10px; }
+  .modal code {
+    background: #eef1f5; color: #334155;
+    padding: 1px 5px; border-radius: 4px; font-size: 11.5px;
+  }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  .modal-actions .btn { min-width: 72px; }
+  .btn.solid-amber { background: var(--amber); border-color: var(--amber); color: #fff; font-weight: 600; }
+  .btn.solid-amber:hover { background: #9a3412; }
+
+  /* ---------- 页面下方说明 ---------- */
+  .notes {
+    width: 1180px; max-width: 100%;
+    margin-top: 16px;
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 12px;
+    align-items: stretch;
+  }
+  .note-card {
+    background: rgba(255, 255, 255, .78);
+    border: 1px solid #dce3ec;
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 11.5px;
+    line-height: 1.75;
+    color: #4b5563;
+  }
+  .note-card b { display: block; color: #1f2329; font-size: 12px; margin-bottom: 4px; }
+  .note-card ul { margin: 0; padding-left: 16px; }
+  .note-card code { background: #eef1f5; padding: 1px 4px; border-radius: 4px; font-size: 11px; }
+  .reset-wrap { display: flex; align-items: center; }
+  .reset-wrap .btn { white-space: nowrap; }
+
+  @media (max-width: 1040px) {
+    .body { height: auto; flex-direction: column; }
+    .sidebar { width: 100%; border-right: 0; border-bottom: 1px solid var(--line); }
+    .accounts { max-height: 220px; }
+    .browser { min-height: 620px; }
+    .tiles { grid-template-columns: 1fr; }
+    .eval-layout { grid-template-columns: 1fr; }
+    .teacher-list { max-height: 240px; }
+    .notes { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="window">
+    <div class="titlebar">
+      <div class="brand">
+        <span class="logo">教</span>
+        <span>教务系统管理器</span>
+        <span class="ver">v1.0.0</span>
+      </div>
+      <div class="demo-badge">交互演示 · 非真实提交</div>
+      <div class="win-controls"><span>—</span><span>□</span><span>×</span></div>
+    </div>
+
+    <div class="body">
+      <aside class="sidebar">
+        <div class="search-wrap">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path>
+          </svg>
+          <input id="search" placeholder="搜索昵称或用户名…">
+        </div>
+
+        <div class="accounts" id="accounts">
+          <div class="account active">
+            <div class="avatar">张</div>
+            <div>
+              <div class="acc-name">张传山 <span class="star">★</span></div>
+              <div class="acc-user">24999186</div>
+            </div>
+          </div>
+          <div class="account">
+            <div class="avatar">李</div>
+            <div>
+              <div class="acc-name">李同学</div>
+              <div class="acc-user">24999187</div>
+            </div>
+          </div>
+          <div class="account">
+            <div class="avatar">王</div>
+            <div>
+              <div class="acc-name">王同学</div>
+              <div class="acc-user">24999188</div>
+            </div>
+          </div>
+        </div>
+
+        <button class="btn primary">打开并登录</button>
+
+        <div class="grid">
+          <button class="btn">设为当前</button>
+          <button class="btn">复制用户名</button>
+          <button class="btn">复制密码</button>
+          <button class="btn">添加</button>
+          <button class="btn">编辑</button>
+          <button class="btn">删除</button>
+          <button class="btn">导入 CSV</button>
+          <button class="btn">导出 CSV</button>
+        </div>
+
+        <button class="btn export">导出课表</button>
+
+        <div class="eval-wrap">
+          <button class="btn eval pulse" id="evalBtn" title="打开学生评教并注入评教助手">
+            评教
+            <span class="badge">NEW</span>
+          </button>
+          <p class="eval-hint" id="evalHint">新增入口 · 点击体验</p>
+        </div>
+
+        <button class="btn">关于</button>
+      </aside>
+
+      <main class="browser">
+        <div class="toolbar">
+          <button class="nav" aria-label="后退">‹</button>
+          <button class="nav" aria-label="前进">›</button>
+          <button class="nav" aria-label="刷新">⟳</button>
+          <div class="url" id="url">http://jwxt.synu.edu.cn/jwglxt/xtgl/login_slogin.html</div>
+        </div>
+
+        <div class="view">
+          <div class="page" id="page"></div>
+        </div>
+
+        <div class="toast" id="toast"></div>
+
+        <div class="assistant" id="assistant">
+          <h4>评教助手 <small>自动分页版</small></h4>
+          <div class="btns">
+            <button id="startBtn">开始执行</button>
+            <button id="stopBtn" disabled>停止</button>
+          </div>
+          <div class="status" id="status">准备就绪</div>
+          <div class="progress"><i id="progressBar"></i></div>
+        </div>
+      </main>
+    </div>
+
+    <div class="modal-mask" id="modal">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M9 3h6l1 2h3v16H5V5h3l1-2z"></path>
+            <path d="M9 12l2 2 4-4"></path>
+          </svg>
+        </div>
+        <h3 id="modalTitle">启动评教助手？</h3>
+        <p>将打开「学生评教」页面，并注入 <code>评教助手.user.js</code>。</p>
+        <p class="warn">脚本会自动选「优 / 良」并逐位提交，结果会真实保存。</p>
+        <div class="modal-actions">
+          <button class="btn" id="cancelBtn">取消</button>
+          <button class="btn solid-amber" id="confirmBtn">打开评教页并启动</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div class="note-card">
+      <b>这个 Demo 演示什么</b>
+      <ul>
+        <li>新增「评教」按钮的位置与层级：放在「导出课表」下方，原有按钮布局不变。</li>
+        <li>点击后的完整链路：确认 → 打开评教页 → 注入脚本 → 右下角悬浮面板。</li>
+        <li>脚本行为：自动改每页 30 条、跳过已评、逐位选优/良并提交。</li>
+      </ul>
+    </div>
+    <div class="note-card">
+      <b>落地前要确认的两点</b>
+      <ul>
+        <li>脚本依赖 <code>GM_addStyle</code>，内嵌注入需要补一行兼容层，否则面板无样式。</li>
+        <li>评教页路径按正方教务常见入口推导；若学校入口不同，需要你提供实际地址或改为从当前页识别。</li>
+      </ul>
+    </div>
+    <div class="reset-wrap">
+      <button class="btn" onclick="location.reload()">重新演示</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const EVAL_URL = 'http://jwxt.synu.edu.cn/jwglxt/xspjgl/xspj_cxXspjIndex.html?gnmkdm=N4010&layout=default';
+  const TEACHERS = [
+    { name: '王立新', course: '数据结构', done: true },
+    { name: '李慧', course: '计算机网络', done: true },
+    { name: '赵鹏', course: '操作系统', done: false },
+    { name: '陈晓', course: '数据库原理', done: false },
+    { name: '刘洋', course: '软件工程', done: false },
+    { name: '孙倩', course: '人工智能导论', done: false },
+    { name: '周涛', course: '编译原理', done: false },
+    { name: '吴敏', course: '信息安全', done: false }
+  ];
+  const INDICATORS = [
+    '教学态度', '教学内容', '教学方法', '教学组织', '语言表达',
+    '课堂互动', '作业批改', '辅导答疑', '教学效果', '总体评价'
+  ];
+
+  const el = (id) => document.getElementById(id);
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  let running = false;
+  let aborted = false;
+  let toastTimer = null;
+
+  function showToast(text, duration = 1600) {
+    const toast = el('toast');
+    toast.textContent = text;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), duration);
+  }
+
+  function renderHome() {
+    el('page').innerHTML = `
+      <div class="home-head">
+        <div>
+          <h1>学生综合信息门户</h1>
+          <p>2026-2027 学年第一学期 · 张传山 · 计算机科学与技术</p>
+        </div>
+        <span class="login-chip">已登录</span>
+      </div>
+      <div class="tiles">
+        <div class="tile">
+          <div class="tile-icon blue">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <rect x="3" y="5" width="18" height="16" rx="2"></rect>
+              <path d="M3 10h18M8 3v4M16 3v4"></path>
+            </svg>
+          </div>
+          <div><b>课表查询</b><small>查看本学期课表</small></div>
+        </div>
+        <div class="tile">
+          <div class="tile-icon green">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M4 20V10M10 20V4M16 20v-7M22 20H2"></path>
+            </svg>
+          </div>
+          <div><b>成绩查询</b><small>查看已出成绩</small></div>
+        </div>
+        <div class="tile" data-open-eval>
+          <div class="tile-icon amber">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M9 3h6l1 2h3v16H5V5h3l1-2z"></path>
+              <path d="M9 12l2 2 4-4"></path>
+            </svg>
+          </div>
+          <div><b>学生评教</b><small>本学期待完成</small></div>
+        </div>
+      </div>
+      <div class="notice">
+        <div><b>待办：</b>本学期学生评教尚未完成，请于期末前提交。</div>
+        <div class="spacer"></div>
+        <button data-open-eval>去评教</button>
+      </div>
+    `;
+    document.querySelectorAll('[data-open-eval]').forEach((node) => {
+      node.addEventListener('click', openModal);
+    });
+  }
+
+  function teacherRows() {
+    return TEACHERS.map((teacher, index) => `
+      <div class="teacher ${teacher.done ? 'done' : 'todo'}" data-id="${index}">
+        <div>
+          <div class="t-name">${teacher.name}</div>
+          <div class="t-course">${teacher.course}</div>
+        </div>
+        <span class="chip ${teacher.done ? 'done' : 'todo'}">${teacher.done ? '已评' : '未评'}</span>
+      </div>
+    `).join('');
+  }
+
+  function indicatorRows() {
+    return INDICATORS.map((name, index) => `
+      <div class="indicator">
+        <span class="i-name">${index + 1}. ${name}</span>
+        <div class="radios">
+          ${['优', '良', '中', '差'].map((value) => `
+            <label class="radio">
+              <input type="radio" name="q${index}" value="${value}">
+              <span>${value}</span>
+            </label>
+          `).join('')}
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function renderEvalPage() {
+    el('page').innerHTML = `
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">学生评教</h1>
+          <p class="page-sub">2026-2027 学年第一学期 · 共 ${TEACHERS.length} 位教师</p>
+        </div>
+        <div class="pager">
+          每页显示
+          <select id="pageSize">
+            <option value="15" selected>15</option>
+            <option value="30">30</option>
+          </select>
+          条
+        </div>
+      </div>
+      <div class="eval-layout">
+        <div class="teacher-list" id="teacherList">${teacherRows()}</div>
+        <div class="form-card">
+          <div class="form-head"><b>评价指标</b><span>请逐项选择</span></div>
+          <div id="indicators">${indicatorRows()}</div>
+          <div class="submit-row"><button class="btn primary" id="submitBtn">提交</button></div>
+        </div>
+      </div>
+    `;
+  }
+
+  function openModal() {
+    el('modal').classList.add('show');
+  }
+
+  function closeModal() {
+    el('modal').classList.remove('show');
+  }
+
+  async function launchEvaluation() {
+    el('evalBtn').classList.remove('pulse');
+    el('evalHint').style.display = 'none';
+    el('url').textContent = EVAL_URL;
+
+    el('page').innerHTML = `
+      <div class="loading">
+        <div class="spinner"></div>
+        <p>正在打开学生评教…</p>
+      </div>
+    `;
+
+    await sleep(850);
+    renderEvalPage();
+
+    el('assistant').classList.add('show');
+    el('status').textContent = '准备就绪';
+    el('progressBar').style.width = '0%';
+    showToast('评教助手已注入当前页面');
+  }
+
+  function stopDone() {
+    running = false;
+    aborted = false;
+    document.querySelectorAll('#teacherList .teacher').forEach((item) => item.classList.remove('active'));
+    const status = el('status');
+    if (status) status.textContent = '已停止';
+    const startBtn = el('startBtn');
+    const stopBtn = el('stopBtn');
+    if (startBtn) startBtn.disabled = false;
+    if (stopBtn) stopBtn.disabled = true;
+  }
+
+  async function startEvaluation() {
+    if (running) return;
+    running = true;
+    aborted = false;
+
+    const startBtn = el('startBtn');
+    const stopBtn = el('stopBtn');
+    const status = el('status');
+    const progress = el('progressBar');
+    const setStatus = (text) => { status.textContent = text; };
+
+    startBtn.disabled = true;
+    stopBtn.disabled = false;
+
+    setStatus('初始化中...');
+    await sleep(400);
+    if (aborted) return stopDone();
+
+    setStatus('正在检测分页设置...');
+    await sleep(600);
+    if (aborted) return stopDone();
+
+    const pageSize = el('pageSize');
+    if (pageSize && pageSize.value !== '30') {
+      setStatus('正在将每页显示数量调整为 30...');
+      pageSize.value = '30';
+      pageSize.classList.add('flash');
+      await sleep(1300);
+      pageSize.classList.remove('flash');
+      if (aborted) return stopDone();
+    }
+    setStatus('分页调整完毕！');
+    await sleep(400);
+
+    const rows = [...document.querySelectorAll('#teacherList .teacher.todo')];
+    const total = rows.length;
+    let index = 0;
+
+    for (const row of rows) {
+      if (aborted) return stopDone();
+      index += 1;
+
+      document.querySelectorAll('#teacherList .teacher').forEach((item) => item.classList.remove('active'));
+      row.classList.add('active');
+
+      setStatus(`寻找下一个未评对象... (${index}/${total})`);
+      await sleep(300);
+      if (aborted) return stopDone();
+
+      setStatus('正在跳转到未评教师...');
+      await sleep(350);
+      if (aborted) return stopDone();
+
+      setStatus('一键秒选评价指标(优/良)...');
+      const inputs = [...document.querySelectorAll('#indicators input[type="radio"]')];
+      inputs.forEach((input) => { input.checked = false; });
+
+      const groups = new Map();
+      inputs.forEach((input) => {
+        if (!groups.has(input.name)) groups.set(input.name, []);
+        groups.get(input.name).push(input);
+      });
+
+      for (const options of groups.values()) {
+        if (aborted) return stopDone();
+        const target = options[Math.floor(Math.random() * Math.min(2, options.length))];
+        target.checked = true;
+        await sleep(30);
+      }
+
+      setStatus('准备点击提交...');
+      await sleep(300);
+      if (aborted) return stopDone();
+
+      setStatus('等待成功弹窗...');
+      await sleep(450);
+      if (aborted) return stopDone();
+
+      row.classList.remove('todo');
+      row.classList.add('done');
+      const chip = row.querySelector('.chip');
+      chip.classList.remove('todo');
+      chip.classList.add('done');
+      chip.textContent = '已评';
+
+      progress.style.width = `${Math.round((index / total) * 100)}%`;
+      showToast(`${row.querySelector('.t-name').textContent} · 评价提交成功`);
+      await sleep(350);
+    }
+
+    document.querySelectorAll('#teacherList .teacher').forEach((item) => item.classList.remove('active'));
+    setStatus('未找到未评对象，评教已全部完成！');
+    showToast(`全部完成：${total} 位教师已评`, 2400);
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+    running = false;
+  }
+
+  el('evalBtn').addEventListener('click', openModal);
+  el('cancelBtn').addEventListener('click', closeModal);
+  el('modal').addEventListener('click', (event) => {
+    if (event.target === el('modal')) closeModal();
+  });
+  el('confirmBtn').addEventListener('click', async () => {
+    closeModal();
+    await launchEvaluation();
+  });
+
+  el('startBtn').addEventListener('click', startEvaluation);
+  el('stopBtn').addEventListener('click', () => {
+    if (!running) return;
+    aborted = true;
+  });
+
+  el('search').addEventListener('input', (event) => {
+    const keyword = event.target.value.trim();
+    document.querySelectorAll('#accounts .account').forEach((account) => {
+      account.style.display = account.textContent.includes(keyword) ? '' : 'none';
+    });
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeModal();
+  });
+
+  renderHome();
+</script>
+</body>
+</html>
