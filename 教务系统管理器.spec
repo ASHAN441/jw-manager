@@ -24,6 +24,7 @@ a = Analysis(
         ('app.ico', '.'),
         ('assets/msyh.ttc', '.'),
         ('assets/msyhbd.ttc', '.'),
+        ('app/userscripts/评教助手.user.js', 'app/userscripts'),
     ],
     hiddenimports=[],
     hookspath=[],

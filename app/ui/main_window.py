@@ -35,10 +35,17 @@ from PySide6.QtWebEngineCore import (
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
+from ..eval import build_injection_script, page_probe_script
 from ..meta import APP_NAME, APP_VERSION, DEVELOPER, EMAIL
 from ..security import EncryptionError
 from ..storage import AccountStore
-from ..web import DEFAULT_LOGIN_URL, SYSTEM_URLS, is_login_page_url, timetable_url
+from ..web import (
+    DEFAULT_LOGIN_URL,
+    SYSTEM_URLS,
+    evaluation_url,
+    is_login_page_url,
+    timetable_url,
+)
 
 
 class AccountDialog(QDialog):
@@ -117,6 +124,7 @@ class MainWindow(QMainWindow):
         self._pending_login: tuple[str, str] | None = None
         self._export_state: str | None = None
         self._export_popup: QWebEngineView | None = None
+        self._eval_state: str | None = None
         self._popups: list[QWebEngineView] = []
 
         self._login_timeout = QTimer(self)
@@ -130,6 +138,10 @@ class MainWindow(QMainWindow):
         self._clipboard_timer = QTimer(self)
         self._clipboard_timer.setSingleShot(True)
         self._clipboard_timer.timeout.connect(self._clear_clipboard)
+
+        self._eval_timeout = QTimer(self)
+        self._eval_timeout.setSingleShot(True)
+        self._eval_timeout.timeout.connect(self._reset_eval_timeout)
 
         self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
         self.resize(1120, 720)
@@ -181,6 +193,12 @@ class MainWindow(QMainWindow):
         self._export_button.setObjectName("export")
         self._export_button.clicked.connect(self._open_timetable)
         side.addWidget(self._export_button)
+
+        self._eval_button = QPushButton("评教")
+        self._eval_button.setObjectName("eval")
+        self._eval_button.setToolTip("打开学生评教并注入评教助手")
+        self._eval_button.clicked.connect(self._open_evaluation)
+        side.addWidget(self._eval_button)
 
         self._about_button = QPushButton("关于")
         self._about_button.clicked.connect(self._show_about)
@@ -267,6 +285,51 @@ class MainWindow(QMainWindow):
         self._export_state = "loading_timetable"
         base = self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
         self._webview.load(QUrl(timetable_url(base)))
+
+    def _open_evaluation(self) -> None:
+        if self._eval_state is not None:
+            return
+        if self._login_in_progress:
+            QMessageBox.information(self, "提示", "正在登录，请稍候再试")
+            return
+        base = self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
+        self._eval_state = "loading"
+        self._webview.load(QUrl(evaluation_url(base)))
+
+    def _on_eval_page_probed(self, result: object) -> None:
+        if self._eval_state != "probing":
+            return
+        if result != "ok":
+            self._eval_state = None
+            QMessageBox.warning(
+                self,
+                "评教助手",
+                "当前页面不是学生评教页面，请确认教务系统入口是否可用。",
+            )
+            return
+        try:
+            script = build_injection_script()
+        except OSError as exc:
+            self._eval_state = None
+            QMessageBox.critical(self, "评教助手", f"读取评教脚本失败：{exc}")
+            return
+        self._eval_state = "injecting"
+        self._eval_timeout.start(5000)
+        self._page.runJavaScript(script, self._on_eval_injected)
+
+    def _on_eval_injected(self, result: object) -> None:
+        self._eval_timeout.stop()
+        self._eval_state = None
+        if result == "injected":
+            return
+        if result == "already":
+            QMessageBox.information(self, "评教助手", "评教助手已在当前页面运行")
+            return
+        QMessageBox.warning(
+            self,
+            "评教助手",
+            "脚本注入失败，请刷新评教页面后重试。",
+        )
 
     def _show_about(self) -> None:
         text = (
@@ -445,6 +508,23 @@ class MainWindow(QMainWindow):
                 return
             self._export_state = "exporting"
             QTimer.singleShot(1500, self._trigger_export_click)
+
+        if self._eval_state == "loading":
+            if not ok:
+                self._eval_state = None
+                QMessageBox.warning(self, "评教助手", "评教页面加载失败，请检查网络")
+                return
+            if is_login_page_url(self._webview.url().toString()):
+                self._eval_state = None
+                QMessageBox.warning(self, "提示", "请先登录后再使用评教助手")
+                return
+            self._eval_state = "probing"
+            self._eval_timeout.start(5000)
+            self._page.runJavaScript(page_probe_script(), self._on_eval_page_probed)
+
+    def _reset_eval_timeout(self) -> None:
+        if self._eval_state in ("probing", "injecting"):
+            self._eval_state = None
 
     def _after_captcha_probe(self, need_captcha: bool, username: str, password: str) -> None:
         captcha: str | None = None

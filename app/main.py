@@ -56,6 +56,14 @@ QPushButton#export {
     font-weight: 600;
     padding: 9px 12px;
 }
+QPushButton#eval {
+    background: #c2410c;
+    color: #ffffff;
+    border: none;
+    font-weight: 600;
+    padding: 9px 12px;
+}
+QPushButton#eval:hover { background: #9a3412; }
 QComboBox { padding: 6px 10px; }
 """
 

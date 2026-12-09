@@ -12,6 +12,8 @@ SYSTEM_URLS = [
 DEFAULT_LOGIN_URL = SYSTEM_URLS[0][1]
 TIMETABLE_PATH = "/kbcx/xskbcx_cxXskbcxIndex.html"
 TIMETABLE_QUERY = "gnmkdm=N2151&layout=default"
+EVALUATION_PATH = "/xspjgl/xspj_cxXspjIndex.html"
+EVALUATION_QUERY = "gnmkdm=N4010&layout=default"
 
 
 def is_login_page_url(url: str) -> bool:
@@ -19,12 +21,19 @@ def is_login_page_url(url: str) -> bool:
     return "login_slogin" in url
 
 
-def timetable_url(login_url: str) -> str:
-    """根据登录页地址推导出同一主机的学生课表查询地址。"""
+def _page_url(login_url: str, path: str, query: str) -> str:
     parts = urlsplit(login_url)
     prefix = "/jwglxt"
     if "/xtgl/" in parts.path:
         prefix = parts.path.split("/xtgl/")[0]
-    return urlunsplit(
-        (parts.scheme, parts.netloc, f"{prefix}{TIMETABLE_PATH}", TIMETABLE_QUERY, "")
-    )
+    return urlunsplit((parts.scheme, parts.netloc, f"{prefix}{path}", query, ""))
+
+
+def timetable_url(login_url: str) -> str:
+    """根据登录页地址推导出同一主机的学生课表查询地址。"""
+    return _page_url(login_url, TIMETABLE_PATH, TIMETABLE_QUERY)
+
+
+def evaluation_url(login_url: str) -> str:
+    """根据登录页地址推导出同一主机的学生评教地址。"""
+    return _page_url(login_url, EVALUATION_PATH, EVALUATION_QUERY)

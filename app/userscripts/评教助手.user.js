@@ -1,0 +1,220 @@
+// ==UserScript==
+// @name         评教助手
+// @namespace    http://tampermonkey.net/
+// @version      6.4
+// @description  一键秒选优良，处理弹窗，跳过已评，开局自动修改每页显示30条
+// @author       shnnovn
+// @match        http://jwxt.synu.edu.cn/*
+// @grant        GM_addStyle
+// ==/UserScript==
+
+(function() {
+    'use strict';
+
+    // --- 1. 防检测机制：仅用于按钮和链接的鼠标轨迹模拟 ---
+    async function simulateHumanInteraction(element) {
+        if (!element) return;
+        
+        const rect = element.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return; 
+
+        const targetX = rect.left + rect.width / 2 + (Math.random() * 4 - 2);
+        const targetY = rect.top + rect.height / 2 + (Math.random() * 4 - 2);
+
+        let currentX = Math.random() * window.innerWidth;
+        let currentY = Math.random() * window.innerHeight;
+        const steps = 15; 
+        
+        for (let i = 1; i <= steps; i++) {
+            currentX += (targetX - currentX) * (i / steps);
+            currentY += (targetY - currentY) * (i / steps);
+            
+            document.dispatchEvent(new MouseEvent('mousemove', {
+                bubbles: true, cancelable: true,
+                clientX: currentX, clientY: currentY
+            }));
+            
+            await new Promise(r => setTimeout(r, 10 + Math.random() * 20));
+        }
+
+        const eventOpts = { bubbles: true, cancelable: true, clientX: targetX, clientY: targetY };
+        
+        element.dispatchEvent(new MouseEvent('mouseover', eventOpts));
+        await new Promise(r => setTimeout(r, 20));
+        
+        element.dispatchEvent(new MouseEvent('mousedown', eventOpts));
+        await new Promise(r => setTimeout(r, 30)); 
+        
+        element.dispatchEvent(new MouseEvent('mouseup', eventOpts));
+        
+        element.click(); 
+    }
+
+    // --- 2. UI 界面 ---
+    GM_addStyle(`#eval-panel { position: fixed; bottom: 20px; right: 20px; z-index: 9999; background: #222; color: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.5); font-family: sans-serif; } #eval-panel button { margin: 5px; padding: 6px 12px; cursor: pointer; border: none; border-radius: 4px; font-weight: bold; } #start-btn { background: #28a745; color: white; } #stop-btn { background: #dc3545; color: white; }`);
+    
+    const panel = document.createElement('div');
+    panel.id = 'eval-panel';
+    panel.innerHTML = `
+        <div style="margin-bottom:8px;">评教助手 8.0 (自动分页版)</div>
+        <button id="start-btn">开始执行</button>
+        <button id="stop-btn">停止</button>
+        <div id="status" style="margin-top:8px; font-size:12px; color:#aaa;">准备就绪</div>
+    `;
+    document.body.appendChild(panel);
+
+    // --- 3. 业务逻辑 ---
+    let isRunning = false;
+    const statusDiv = document.getElementById('status');
+    const setStatus = (text) => { statusDiv.innerText = text; console.log("[脚本状态]", text); };
+
+    // 新增：开局智能调整分页容量
+    async function autoExpandPagination() {
+        setStatus("正在检测分页设置...");
+        const selects = document.querySelectorAll('select');
+        let targetSelect = null;
+        
+        // 智能寻找包含 '15' 和 '30' 选项的下拉菜单
+        for (let select of selects) {
+            const optionsText = Array.from(select.options).map(o => o.text.trim());
+            if (optionsText.includes('15') && optionsText.includes('30')) {
+                targetSelect = select;
+                break;
+            }
+        }
+
+        if (targetSelect) {
+            const currentValue = targetSelect.options[targetSelect.selectedIndex].text.trim();
+            // 如果当前不是 30（或更大），则切换到 30
+            if (currentValue === '15' || parseInt(currentValue) < 30) {
+                setStatus("正在将每页显示数量调整为 30...");
+                
+                // 选中 30 对应的 option
+                for (let opt of targetSelect.options) {
+                    if (opt.text.trim() === '30' || opt.value === '30') {
+                        opt.selected = true;
+                        targetSelect.value = opt.value;
+                        break;
+                    }
+                }
+                
+                // 触发网页框架的变更事件，让它去后台拉取 30 条数据
+                targetSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                
+                // 等待 3 秒钟，确保表格数据 Ajax 加载完成
+                await new Promise(r => setTimeout(r, 3000));
+                setStatus("分页调整完毕！");
+            } else {
+                console.log("分页无需调整，当前容量：" + currentValue);
+            }
+        } else {
+            console.log("未找到底部分页菜单，直接继续执行。");
+        }
+    }
+
+    // 寻找并跳转到下一个未评教师
+    async function jumpToNextUnrated() {
+        setStatus("寻找下一个未评对象...");
+        const allElements = document.querySelectorAll('tr, td, a, span');
+        let nextTarget = null;
+        for (let el of allElements) {
+            if (el.innerText && el.innerText.trim() === '未评' && el.offsetWidth > 0) {
+                nextTarget = el;
+                break;
+            }
+        }
+
+        if (nextTarget) {
+            setStatus("正在跳转到未评教师...");
+            await simulateHumanInteraction(nextTarget); // 模拟点击左侧列表
+            await new Promise(r => setTimeout(r, 2000));
+            runTask(); 
+        } else {
+            setStatus("未找到未评对象，评教已全部完成！");
+            isRunning = false;
+        }
+    }
+
+    async function runTask() {
+        if (!isRunning) return;
+
+        // 检查是否有提交按钮（跳过已评过的教师）
+        const submitBtn = document.getElementById('btn_xspj_tj');
+        if (!submitBtn || submitBtn.offsetWidth === 0 || submitBtn.disabled) {
+            setStatus("当前教师已评价，准备跳过...");
+            await new Promise(r => setTimeout(r, 500));
+            await jumpToNextUnrated();
+            return; 
+        }
+
+        // 一键秒选优良
+        setStatus("一键秒选评价指标(优/良)...");
+        const radios = document.querySelectorAll('input.radio-pjf[type="radio"]');
+        const groups = {};
+        radios.forEach(r => {
+            if (!groups[r.name]) groups[r.name] = [];
+            groups[r.name].push(r);
+        });
+
+        for (let name in groups) {
+            if (!isRunning) return;
+            const options = groups[name];
+            // 只选 0 (优秀) 或 1 (良好)
+            const maxIdx = options.length > 1 ? 1 : 0; 
+            const targetRadio = options[Math.floor(Math.random() * (maxIdx + 1))];
+            
+            if (targetRadio) {
+                targetRadio.checked = true;
+                targetRadio.dispatchEvent(new Event('change', { bubbles: true }));
+                targetRadio.dispatchEvent(new Event('click', { bubbles: true }));
+            }
+        }
+
+        setStatus("准备点击提交...");
+        await new Promise(r => setTimeout(r, 1000)); 
+        if (!isRunning) return;
+
+        if (submitBtn) {
+            await simulateHumanInteraction(submitBtn);
+            
+            // 捕捉成功弹窗
+            setStatus("等待成功弹窗...");
+            let confirmBtn = null;
+            for (let i = 0; i < 10; i++) {
+                await new Promise(r => setTimeout(r, 500));
+                if (!isRunning) return;
+                
+                const btnOk = document.getElementById('btn_ok');
+                if (btnOk && btnOk.offsetWidth > 0) {
+                    confirmBtn = btnOk;
+                    break;
+                }
+            }
+
+            if (confirmBtn) {
+                setStatus("点击弹窗 [确定] 按钮...");
+                await simulateHumanInteraction(confirmBtn);
+                await new Promise(r => setTimeout(r, 2000));
+            } else {
+                console.warn("未检测到 ID 为 btn_ok 的按钮");
+            }
+
+            if (!isRunning) return;
+
+            // 评完当前这个后，寻找下一个
+            await jumpToNextUnrated();
+        }
+    }
+
+    // 修改启动按钮的逻辑，加入 autoExpandPagination
+    document.getElementById('start-btn').onclick = async () => { 
+        if(!isRunning) { 
+            isRunning = true; 
+            setStatus("初始化中...");
+            await autoExpandPagination(); // 启动时强制检测并修改分页
+            runTask(); 
+        } 
+    };
+    
+    document.getElementById('stop-btn').onclick = () => { isRunning = false; setStatus("已停止"); };
+})();
