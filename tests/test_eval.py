@@ -29,6 +29,14 @@ class EvalScriptTest(unittest.TestCase):
         self.assertIn("findById('btn_xspj_tj')", source)
         self.assertIn("queryAll('input.radio-pjf[type=\"radio\"]')", source)
 
+    def test_userscript_selects_grid_rows(self) -> None:
+        source = read_userscript()
+        self.assertIn("async function selectEvaluationRow", source)
+        self.assertIn("target.closest('tr')", source)
+        self.assertIn("jqGrid('setSelection'", source)
+        self.assertIn("selectEvaluationRow(nextTarget)", source)
+        self.assertIn("评教内容没有访问权限，已停止", source)
+
     def test_injection_adds_gm_addstyle_shim(self) -> None:
         script = build_injection_script("window.__demo = 1;")
         self.assertIn("window.GM_addStyle=function(css)", script)
@@ -51,6 +59,7 @@ class EvalScriptTest(unittest.TestCase):
         self.assertIn("return 'loading'", script)
         self.assertIn("return 'denied'", script)
         self.assertIn("return 'not-eval'", script)
+        self.assertLess(script.index("return 'ok'"), script.index("return 'denied'"))
 
 
 if __name__ == "__main__":

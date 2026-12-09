@@ -94,6 +94,29 @@
         element.click(); 
     }
 
+    async function selectEvaluationRow(target) {
+        const row = target.closest ? target.closest('tr') : null;
+        const clickTarget = row || target;
+
+        if (row && row.id && typeof jQuery !== 'undefined') {
+            try {
+                const table = row.closest('table');
+                const grid = table ? jQuery(table) : null;
+                if (grid && grid.length && typeof grid.jqGrid === 'function') {
+                    grid.jqGrid('setSelection', row.id);
+                }
+            } catch (e) {
+                console.log('[评教助手] jqGrid 选中失败', e);
+            }
+        }
+
+        await simulateHumanInteraction(clickTarget);
+
+        if (typeof jQuery !== 'undefined') {
+            try { jQuery(clickTarget).trigger('click'); } catch (e) {}
+        }
+    }
+
     // --- 2. UI 界面 ---
     GM_addStyle(`#eval-panel { position: fixed; bottom: 20px; right: 20px; z-index: 9999; background: #222; color: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.5); font-family: sans-serif; } #eval-panel button { margin: 5px; padding: 6px 12px; cursor: pointer; border: none; border-radius: 4px; font-weight: bold; } #start-btn { background: #28a745; color: white; } #stop-btn { background: #dc3545; color: white; }`);
     
@@ -170,8 +193,8 @@
 
         if (nextTarget) {
             setStatus("正在跳转到未评教师...");
-            await simulateHumanInteraction(nextTarget); // 模拟点击左侧列表
-            await new Promise(r => setTimeout(r, 2000));
+            await selectEvaluationRow(nextTarget);
+            await new Promise(r => setTimeout(r, 2500));
             runTask(); 
         } else {
             setStatus("未找到未评对象，评教已全部完成！");
@@ -185,6 +208,18 @@
         // 检查是否有提交按钮（跳过已评过的教师）
         const submitBtn = findById('btn_xspj_tj');
         if (!submitBtn || submitBtn.offsetWidth === 0 || submitBtn.disabled) {
+            const denied = collectDocuments().some(function (doc) {
+                try {
+                    return doc.body && doc.body.innerText.indexOf('没有访问权限') !== -1;
+                } catch (e) {
+                    return false;
+                }
+            });
+            if (denied) {
+                setStatus("评教内容没有访问权限，已停止");
+                isRunning = false;
+                return;
+            }
             setStatus("当前教师已评价，准备跳过...");
             await new Promise(r => setTimeout(r, 500));
             await jumpToNextUnrated();

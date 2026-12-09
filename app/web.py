@@ -13,7 +13,7 @@ DEFAULT_LOGIN_URL = SYSTEM_URLS[0][1]
 TIMETABLE_PATH = "/kbcx/xskbcx_cxXskbcxIndex.html"
 TIMETABLE_QUERY = "gnmkdm=N2151&layout=default"
 EVALUATION_PATH = "/xspjgl/xspj_cxXspjIndex.html"
-EVALUATION_QUERY = "doType=details&gnmkdm=N4010&layout=default"
+EVALUATION_QUERY = "gnmkdm=N4010&layout=default"
 
 
 def is_login_page_url(url: str) -> bool:
