@@ -32,7 +32,7 @@
 
 ## 版本
 
-当前版本：**v1.2.2**。版本号遵循语义化版本（`MAJOR.MINOR.PATCH`），变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v1.2.3**。版本号遵循语义化版本（`MAJOR.MINOR.PATCH`），变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 运行
 
