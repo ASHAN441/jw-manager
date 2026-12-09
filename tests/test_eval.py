@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 
+from app import meta
 from app.eval import (
     INJECTED_FLAG,
     build_injection_script,
+    eval_diagnostics_script,
     page_probe_script,
     read_userscript,
     userscript_path,
+    write_eval_diagnostics,
 )
 
 
@@ -59,7 +64,27 @@ class EvalScriptTest(unittest.TestCase):
         self.assertIn("return 'loading'", script)
         self.assertIn("return 'denied'", script)
         self.assertIn("return 'not-eval'", script)
-        self.assertLess(script.index("return 'ok'"), script.index("return 'denied'"))
+        self.assertIn("return denied?'ok-denied':'ok'", script)
+
+    def test_diagnostics_script_collects_frames(self) -> None:
+        script = eval_diagnostics_script()
+        self.assertIn("navigator.userAgent", script)
+        self.assertIn("iframe,frame", script)
+        self.assertIn("tempGrid", script)
+        self.assertIn("btn_xspj_tj", script)
+        self.assertIn("onclick", script)
+        self.assertIn("JSON.stringify", script)
+
+    def test_write_diagnostics_creates_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            payload = '{"ua": "test", "docs": [{"ids": {"tempGrid": true}}]}'
+            path = write_eval_diagnostics(payload, "denied", Path(tmp))
+            self.assertTrue(path.is_file())
+            text = path.read_text(encoding="utf-8")
+            self.assertIn("评教诊断", text)
+            self.assertIn(f"v{meta.APP_VERSION}", text)
+            self.assertIn("原因: denied", text)
+            self.assertIn('"tempGrid": true', text)
 
 
 if __name__ == "__main__":

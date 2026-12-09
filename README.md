@@ -28,9 +28,11 @@
 
 脚本会自动把每页显示数量调到 30、跳过已评教师，并逐位选择「优 / 良」后提交，评教结果会真实保存。
 
+若评教页提示“没有访问权限”，软件会把主页面与各 iframe 的地址、关键元素和表格行信息保存到 `data/eval_debug.txt`，便于排查入口或权限问题。
+
 ## 版本
 
-当前版本：**v1.2.1**。版本号遵循语义化版本（`MAJOR.MINOR.PATCH`），变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v1.2.2**。版本号遵循语义化版本（`MAJOR.MINOR.PATCH`），变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 运行
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from urllib.parse import urlsplit, urlunsplit
 
 SYSTEM_URLS = [
@@ -24,6 +25,14 @@ def is_login_page_url(url: str) -> bool:
 def external_login_url(text: str) -> str:
     """返回外部浏览器使用的登录地址，空值回退到默认地址。"""
     return text.strip() or DEFAULT_LOGIN_URL
+
+
+_QT_UA_RE = re.compile(r"\s*QtWebEngine/[\d.]+")
+
+
+def standard_user_agent(user_agent: str) -> str:
+    """去掉 QtWebEngine 标识，使用标准 Chromium User-Agent。"""
+    return _QT_UA_RE.sub("", user_agent).strip()
 
 
 def _page_url(login_url: str, path: str, query: str) -> str:

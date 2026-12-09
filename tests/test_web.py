@@ -10,6 +10,7 @@ from app.web import (
     evaluation_url,
     external_login_url,
     is_login_page_url,
+    standard_user_agent,
     timetable_url,
 )
 
@@ -49,6 +50,18 @@ class WebHelpersTest(unittest.TestCase):
             external_login_url("  http://192.168.186.200/jwglxt/login  "),
             "http://192.168.186.200/jwglxt/login",
         )
+
+    def test_standard_user_agent_removes_qt_token(self) -> None:
+        ua = (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) QtWebEngine/6.9.0 Chrome/130.0.0.0 Safari/537.36"
+        )
+        self.assertEqual(
+            standard_user_agent(ua),
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+        )
+        self.assertEqual(standard_user_agent("Chrome/130.0.0.0"), "Chrome/130.0.0.0")
 
     def test_evaluation_url_uses_same_host(self) -> None:
         url = evaluation_url("http://192.168.186.200/jwglxt/xtgl/login_slogin.html")

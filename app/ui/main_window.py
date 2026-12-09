@@ -35,7 +35,13 @@ from PySide6.QtWebEngineCore import (
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
-from ..eval import build_injection_script, page_probe_script
+from ..eval import (
+    build_injection_script,
+    diagnostics_dir,
+    eval_diagnostics_script,
+    page_probe_script,
+    write_eval_diagnostics,
+)
 from ..meta import APP_NAME, APP_VERSION, DEVELOPER, EMAIL
 from ..security import EncryptionError
 from ..storage import AccountStore
@@ -374,10 +380,17 @@ class MainWindow(QMainWindow):
         if self._login_in_progress:
             return
         if is_login_page_url(self._webview.url().toString()):
+            self._eval_timer.stop()
+            self._capture_eval_diagnostics("login-redirect")
             self._abort_eval("登录状态已失效，请重新点击「评教」")
             return
         if self._eval_attempts >= EVAL_POLL_MAX_ATTEMPTS:
-            self._abort_eval("评教页面加载超时，请检查网络或系统入口")
+            self._eval_timer.stop()
+            self._capture_eval_diagnostics("timeout")
+            self._abort_eval(
+                "评教页面加载超时，请检查网络或系统入口。\n"
+                f"诊断信息保存到：{diagnostics_dir() / 'eval_debug.txt'}"
+            )
             return
         self._eval_attempts += 1
         self._eval_state = "probing"
@@ -389,12 +402,17 @@ class MainWindow(QMainWindow):
         if self._eval_state != "probing":
             return
         if result == "denied":
+            self._eval_timer.stop()
+            self._capture_eval_diagnostics("denied")
             self._abort_eval(
                 "教务系统拒绝访问评教内容（没有访问权限）。\n"
-                "请先在浏览器中手动打开一次学生评教页，确认账号有评教权限、评教时间已开放。"
+                "请先在浏览器中手动打开一次学生评教页，确认账号有评教权限、评教时间已开放。\n"
+                f"诊断信息保存到：{diagnostics_dir() / 'eval_debug.txt'}"
             )
             return
-        if result != "ok":
+        if result == "ok-denied":
+            self._capture_eval_diagnostics("denied-with-list")
+        elif result != "ok":
             self._eval_state = "waiting"
             return
         try:
@@ -413,6 +431,16 @@ class MainWindow(QMainWindow):
         self._eval_state = None
         self._eval_attempts = 0
         QMessageBox.warning(self, "评教助手", message)
+
+    def _capture_eval_diagnostics(self, reason: str) -> None:
+        def done(payload: object) -> None:
+            try:
+                path = write_eval_diagnostics(str(payload or ""), reason)
+                print(f"[评教诊断] 已保存：{path}")
+            except OSError as exc:
+                print(f"[评教诊断] 保存失败：{exc}")
+
+        self._page.runJavaScript(eval_diagnostics_script(), done)
 
     def _reset_eval_guard(self) -> None:
         if self._eval_state in ("probing", "injecting"):
