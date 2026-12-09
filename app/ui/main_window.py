@@ -47,6 +47,9 @@ from ..web import (
     timetable_url,
 )
 
+EVAL_POLL_INTERVAL_MS = 700
+EVAL_POLL_MAX_ATTEMPTS = 15
+
 
 class AccountDialog(QDialog):
     """用于新增或编辑账号的模态对话框。"""
@@ -125,6 +128,8 @@ class MainWindow(QMainWindow):
         self._export_state: str | None = None
         self._export_popup: QWebEngineView | None = None
         self._eval_state: str | None = None
+        self._eval_attempts = 0
+        self._eval_after_login = False
         self._popups: list[QWebEngineView] = []
 
         self._login_timeout = QTimer(self)
@@ -139,9 +144,13 @@ class MainWindow(QMainWindow):
         self._clipboard_timer.setSingleShot(True)
         self._clipboard_timer.timeout.connect(self._clear_clipboard)
 
-        self._eval_timeout = QTimer(self)
-        self._eval_timeout.setSingleShot(True)
-        self._eval_timeout.timeout.connect(self._reset_eval_timeout)
+        self._eval_timer = QTimer(self)
+        self._eval_timer.setInterval(EVAL_POLL_INTERVAL_MS)
+        self._eval_timer.timeout.connect(self._poll_eval_page)
+
+        self._eval_guard = QTimer(self)
+        self._eval_guard.setSingleShot(True)
+        self._eval_guard.timeout.connect(self._reset_eval_guard)
 
         self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
         self.resize(1120, 720)
@@ -292,15 +301,14 @@ class MainWindow(QMainWindow):
         if self._login_in_progress:
             QMessageBox.information(self, "提示", "正在登录，请稍候再试")
             return
-        if is_login_page_url(self._webview.url().toString()):
-            QMessageBox.warning(self, "提示", "请先点击「打开并登录」，再使用评教助手")
-            return
+
         box = QMessageBox(self)
         box.setWindowTitle("启动评教助手？")
         box.setIcon(QMessageBox.Icon.Question)
         box.setText(
-            "将打开「学生评教」页面，并注入「评教助手」。\n\n"
-            "脚本会把各项指标选为「优 / 良」并逐位提交，评教结果会真实保存。"
+            "将打开「学生评教」页面；若尚未登录，会先用当前账号自动登录。\n\n"
+            "进入后注入「评教助手」，脚本会把各项指标选为「优 / 良」并逐位提交，"
+            "评教结果会真实保存。"
         )
         box.setStandardButtons(
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
@@ -310,34 +318,97 @@ class MainWindow(QMainWindow):
         box.setDefaultButton(QMessageBox.StandardButton.No)
         if box.exec() != QMessageBox.StandardButton.Yes:
             return
+
+        if self._needs_login():
+            account_id = self._auto_login_account_id()
+            if account_id is None:
+                return
+            self._eval_after_login = True
+            if not self._begin_login(account_id):
+                self._eval_after_login = False
+            return
+
+        self._start_eval_navigation()
+
+    def _needs_login(self) -> bool:
+        url = self._webview.url().toString()
+        return not url or url == "about:blank" or is_login_page_url(url)
+
+    def _auto_login_account_id(self) -> int | None:
+        item = self._account_list.currentItem()
+        if item is not None:
+            return int(item.data(Qt.ItemDataRole.UserRole))
+        active_id = self._store.get_active_account_id()
+        if active_id is not None and self._store.get_account(active_id) is not None:
+            return active_id
+        accounts = self._store.list_accounts()
+        if len(accounts) == 1:
+            return int(accounts[0]["id"])
+        if not accounts:
+            QMessageBox.information(self, "提示", "请先添加账号")
+        else:
+            QMessageBox.information(self, "提示", "请先在列表中选择要登录的账号")
+        return None
+
+    def _start_eval_navigation(self) -> None:
+        self._eval_state = "waiting"
+        self._eval_attempts = 0
         base = self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
-        self._eval_state = "loading"
         self._webview.load(QUrl(evaluation_url(base)))
+        self._eval_timer.start()
+
+    def _poll_eval_page(self) -> None:
+        if self._eval_state != "waiting":
+            if self._eval_state is None:
+                self._eval_timer.stop()
+            return
+        if self._login_in_progress:
+            return
+        if is_login_page_url(self._webview.url().toString()):
+            self._abort_eval("登录状态已失效，请重新点击「评教」")
+            return
+        if self._eval_attempts >= EVAL_POLL_MAX_ATTEMPTS:
+            self._abort_eval("评教页面加载超时，请检查网络或系统入口")
+            return
+        self._eval_attempts += 1
+        self._eval_state = "probing"
+        self._eval_guard.start(5000)
+        self._page.runJavaScript(page_probe_script(), self._on_eval_page_probed)
 
     def _on_eval_page_probed(self, result: object) -> None:
+        self._eval_guard.stop()
         if self._eval_state != "probing":
             return
         if result != "ok":
-            self._eval_state = None
-            QMessageBox.warning(
-                self,
-                "评教助手",
-                "当前页面不是学生评教页面，请确认教务系统入口是否可用。",
-            )
+            self._eval_state = "waiting"
             return
         try:
             script = build_injection_script()
         except OSError as exc:
-            self._eval_state = None
-            QMessageBox.critical(self, "评教助手", f"读取评教脚本失败：{exc}")
+            self._abort_eval(f"读取评教脚本失败：{exc}")
             return
+        self._eval_timer.stop()
         self._eval_state = "injecting"
-        self._eval_timeout.start(5000)
+        self._eval_guard.start(5000)
         self._page.runJavaScript(script, self._on_eval_injected)
 
-    def _on_eval_injected(self, result: object) -> None:
-        self._eval_timeout.stop()
+    def _abort_eval(self, message: str) -> None:
+        self._eval_timer.stop()
+        self._eval_guard.stop()
         self._eval_state = None
+        self._eval_attempts = 0
+        QMessageBox.warning(self, "评教助手", message)
+
+    def _reset_eval_guard(self) -> None:
+        if self._eval_state in ("probing", "injecting"):
+            self._eval_timer.stop()
+            self._eval_state = None
+            self._eval_attempts = 0
+
+    def _on_eval_injected(self, result: object) -> None:
+        self._eval_guard.stop()
+        self._eval_state = None
+        self._eval_attempts = 0
         if result == "injected":
             return
         if result == "already":
@@ -476,14 +547,17 @@ class MainWindow(QMainWindow):
         account_id = self._selected_account_id()
         if account_id is None:
             return
+        self._begin_login(account_id)
+
+    def _begin_login(self, account_id: int) -> bool:
         account = self._store.get_account(account_id)
         if account is None:
-            return
+            return False
         try:
             password = self._store.get_password(account_id)
         except EncryptionError as exc:
             QMessageBox.critical(self, "错误", f"无法解密密码：{exc}")
-            return
+            return False
 
         self._save_url()
         self._store.set_active_account_id(account_id)
@@ -497,6 +571,7 @@ class MainWindow(QMainWindow):
         url = self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
         self._webview.load(QUrl(url))
         self._login_timeout.start(30000)
+        return True
 
     def _on_load_finished(self, ok: bool) -> None:
         if self._pending_login is not None:
@@ -526,23 +601,6 @@ class MainWindow(QMainWindow):
                 return
             self._export_state = "exporting"
             QTimer.singleShot(1500, self._trigger_export_click)
-
-        if self._eval_state == "loading":
-            if not ok:
-                self._eval_state = None
-                QMessageBox.warning(self, "评教助手", "评教页面加载失败，请检查网络")
-                return
-            if is_login_page_url(self._webview.url().toString()):
-                self._eval_state = None
-                QMessageBox.warning(self, "提示", "请先登录后再使用评教助手")
-                return
-            self._eval_state = "probing"
-            self._eval_timeout.start(5000)
-            self._page.runJavaScript(page_probe_script(), self._on_eval_page_probed)
-
-    def _reset_eval_timeout(self) -> None:
-        if self._eval_state in ("probing", "injecting"):
-            self._eval_state = None
 
     def _after_captcha_probe(self, need_captcha: bool, username: str, password: str) -> None:
         captcha: str | None = None
@@ -628,9 +686,14 @@ class MainWindow(QMainWindow):
         self._login_timeout.stop()
         self._login_poll.stop()
         self._login_button.setEnabled(True)
+        if self._eval_after_login:
+            self._eval_after_login = False
+            self._start_eval_navigation()
+            return
         QMessageBox.information(self, "登录成功", "已登录教务系统。")
 
     def _login_failed(self, message: str) -> None:
+        self._eval_after_login = False
         self._login_in_progress = False
         self._pending_login = None
         self._login_timeout.stop()
