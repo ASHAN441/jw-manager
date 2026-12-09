@@ -292,6 +292,24 @@ class MainWindow(QMainWindow):
         if self._login_in_progress:
             QMessageBox.information(self, "提示", "正在登录，请稍候再试")
             return
+        if is_login_page_url(self._webview.url().toString()):
+            QMessageBox.warning(self, "提示", "请先点击「打开并登录」，再使用评教助手")
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("启动评教助手？")
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setText(
+            "将打开「学生评教」页面，并注入「评教助手」。\n\n"
+            "脚本会把各项指标选为「优 / 良」并逐位提交，评教结果会真实保存。"
+        )
+        box.setStandardButtons(
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        box.button(QMessageBox.StandardButton.Yes).setText("继续")
+        box.button(QMessageBox.StandardButton.No).setText("取消")
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+        if box.exec() != QMessageBox.StandardButton.Yes:
+            return
         base = self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
         self._eval_state = "loading"
         self._webview.load(QUrl(evaluation_url(base)))
