@@ -379,6 +379,12 @@ class MainWindow(QMainWindow):
         self._eval_guard.stop()
         if self._eval_state != "probing":
             return
+        if result == "denied":
+            self._abort_eval(
+                "教务系统拒绝访问评教内容（没有访问权限）。\n"
+                "请先在浏览器中手动打开一次学生评教页，确认账号有评教权限、评教时间已开放。"
+            )
+            return
         if result != "ok":
             self._eval_state = "waiting"
             return

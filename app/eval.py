@@ -25,13 +25,25 @@ def read_userscript(path: Path | None = None) -> str:
 
 
 def page_probe_script() -> str:
-    """判断当前页面是不是学生评教页，返回 ``ok`` 或 ``not-eval``。"""
+    """判断评教页状态：``ok`` / ``denied`` / ``loading`` / ``not-eval``。
+
+    会遍历同源 iframe/frame，因为正方评教的课程列表和表单可能分处不同文档。
+    """
     return (
         "(function(){"
+        "function collect(){var docs=[document],q=[document];"
+        "while(q.length){var d=q.shift(),fs=[];"
+        "try{fs=d.querySelectorAll('iframe,frame');}catch(e){continue;}"
+        "for(var i=0;i<fs.length;i++){try{var c=fs[i].contentDocument;"
+        "if(c&&docs.indexOf(c)===-1){docs.push(c);q.push(c);}}catch(e){}}}"
+        "return docs;}"
+        "var docs=collect(),text='';"
+        "for(var i=0;i<docs.length;i++){"
+        "try{text+=(docs[i].body?docs[i].body.innerText:'')+'\\n';}catch(e){}}"
+        "if(text.indexOf('没有访问权限')!==-1){return 'denied';}"
+        "if(text.indexOf('学生评教')!==-1||text.indexOf('未评')!==-1){return 'ok';}"
         "var p=location.pathname||'';"
-        "if(p.indexOf('/xspjgl/')!==-1){return 'ok';}"
-        "var t=document.body?document.body.innerText:'';"
-        "if(t.indexOf('学生评教')!==-1||t.indexOf('未评')!==-1){return 'ok';}"
+        "if(p.indexOf('/xspjgl/')!==-1){return 'loading';}"
         "return 'not-eval';"
         "})()"
     )

@@ -11,6 +11,50 @@
 (function() {
     'use strict';
 
+    // 本地集成修改：正方评教页可能把课程列表和评价表单拆在 iframe/frame 中，
+    // 统一收集同源文档，保证跨框架查找元素。
+    function collectDocuments() {
+        const docs = [document];
+        const queue = [document];
+        while (queue.length) {
+            const current = queue.shift();
+            let frames = [];
+            try {
+                frames = current.querySelectorAll('iframe, frame');
+            } catch (e) {
+                continue;
+            }
+            for (const frame of frames) {
+                try {
+                    const child = frame.contentDocument;
+                    if (child && docs.indexOf(child) === -1) {
+                        docs.push(child);
+                        queue.push(child);
+                    }
+                } catch (e) {
+                    // 跨域框架忽略
+                }
+            }
+        }
+        return docs;
+    }
+
+    function findById(id) {
+        for (const doc of collectDocuments()) {
+            const element = doc.getElementById(id);
+            if (element) return element;
+        }
+        return null;
+    }
+
+    function queryAll(selector) {
+        const result = [];
+        for (const doc of collectDocuments()) {
+            result.push(...doc.querySelectorAll(selector));
+        }
+        return result;
+    }
+
     // --- 1. 防检测机制：仅用于按钮和链接的鼠标轨迹模拟 ---
     async function simulateHumanInteraction(element) {
         if (!element) return;
@@ -29,7 +73,7 @@
             currentX += (targetX - currentX) * (i / steps);
             currentY += (targetY - currentY) * (i / steps);
             
-            document.dispatchEvent(new MouseEvent('mousemove', {
+            (element.ownerDocument || document).dispatchEvent(new MouseEvent('mousemove', {
                 bubbles: true, cancelable: true,
                 clientX: currentX, clientY: currentY
             }));
@@ -71,7 +115,7 @@
     // 新增：开局智能调整分页容量
     async function autoExpandPagination() {
         setStatus("正在检测分页设置...");
-        const selects = document.querySelectorAll('select');
+        const selects = queryAll('select');
         let targetSelect = null;
         
         // 智能寻找包含 '15' 和 '30' 选项的下拉菜单
@@ -115,7 +159,7 @@
     // 寻找并跳转到下一个未评教师
     async function jumpToNextUnrated() {
         setStatus("寻找下一个未评对象...");
-        const allElements = document.querySelectorAll('tr, td, a, span');
+        const allElements = queryAll('tr, td, a, span');
         let nextTarget = null;
         for (let el of allElements) {
             if (el.innerText && el.innerText.trim() === '未评' && el.offsetWidth > 0) {
@@ -139,7 +183,7 @@
         if (!isRunning) return;
 
         // 检查是否有提交按钮（跳过已评过的教师）
-        const submitBtn = document.getElementById('btn_xspj_tj');
+        const submitBtn = findById('btn_xspj_tj');
         if (!submitBtn || submitBtn.offsetWidth === 0 || submitBtn.disabled) {
             setStatus("当前教师已评价，准备跳过...");
             await new Promise(r => setTimeout(r, 500));
@@ -149,7 +193,7 @@
 
         // 一键秒选优良
         setStatus("一键秒选评价指标(优/良)...");
-        const radios = document.querySelectorAll('input.radio-pjf[type="radio"]');
+        const radios = queryAll('input.radio-pjf[type="radio"]');
         const groups = {};
         radios.forEach(r => {
             if (!groups[r.name]) groups[r.name] = [];
@@ -184,7 +228,7 @@
                 await new Promise(r => setTimeout(r, 500));
                 if (!isRunning) return;
                 
-                const btnOk = document.getElementById('btn_ok');
+                const btnOk = findById('btn_ok');
                 if (btnOk && btnOk.offsetWidth > 0) {
                     confirmBtn = btnOk;
                     break;

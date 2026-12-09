@@ -47,7 +47,7 @@ class WebHelpersTest(unittest.TestCase):
         self.assertEqual(
             url,
             "http://192.168.186.200/jwglxt/xspjgl/xspj_cxXspjIndex.html"
-            "?gnmkdm=N4010&layout=default",
+            "?doType=details&gnmkdm=N4010&layout=default",
         )
 
 

@@ -22,6 +22,13 @@ class EvalScriptTest(unittest.TestCase):
         self.assertIn("GM_addStyle", source)
         self.assertIn("btn_xspj_tj", source)
 
+    def test_userscript_supports_iframes(self) -> None:
+        source = read_userscript()
+        self.assertIn("function collectDocuments()", source)
+        self.assertIn("contentDocument", source)
+        self.assertIn("findById('btn_xspj_tj')", source)
+        self.assertIn("queryAll('input.radio-pjf[type=\"radio\"]')", source)
+
     def test_injection_adds_gm_addstyle_shim(self) -> None:
         script = build_injection_script("window.__demo = 1;")
         self.assertIn("window.GM_addStyle=function(css)", script)
@@ -39,7 +46,11 @@ class EvalScriptTest(unittest.TestCase):
         self.assertIn("/xspjgl/", script)
         self.assertIn("学生评教", script)
         self.assertIn("未评", script)
-        self.assertIn("not-eval", script)
+        self.assertIn("没有访问权限", script)
+        self.assertIn("iframe,frame", script)
+        self.assertIn("return 'loading'", script)
+        self.assertIn("return 'denied'", script)
+        self.assertIn("return 'not-eval'", script)
 
 
 if __name__ == "__main__":
