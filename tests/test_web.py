@@ -8,6 +8,7 @@ from app.web import (
     DEFAULT_LOGIN_URL,
     SYSTEM_URLS,
     evaluation_url,
+    external_login_url,
     is_login_page_url,
     timetable_url,
 )
@@ -40,6 +41,13 @@ class WebHelpersTest(unittest.TestCase):
             url,
             "http://192.168.186.200/jwglxt/kbcx/xskbcx_cxXskbcxIndex.html"
             "?gnmkdm=N2151&layout=default",
+        )
+
+    def test_external_login_url_trims_and_falls_back(self) -> None:
+        self.assertEqual(external_login_url("  "), DEFAULT_LOGIN_URL)
+        self.assertEqual(
+            external_login_url("  http://192.168.186.200/jwglxt/login  "),
+            "http://192.168.186.200/jwglxt/login",
         )
 
     def test_evaluation_url_uses_same_host(self) -> None:

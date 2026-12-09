@@ -21,6 +21,11 @@ def is_login_page_url(url: str) -> bool:
     return "login_slogin" in url
 
 
+def external_login_url(text: str) -> str:
+    """返回外部浏览器使用的登录地址，空值回退到默认地址。"""
+    return text.strip() or DEFAULT_LOGIN_URL
+
+
 def _page_url(login_url: str, path: str, query: str) -> str:
     parts = urlsplit(login_url)
     prefix = "/jwglxt"

@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QCloseEvent, QColor
+from PySide6.QtGui import QCloseEvent, QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -43,6 +43,7 @@ from ..web import (
     DEFAULT_LOGIN_URL,
     SYSTEM_URLS,
     evaluation_url,
+    external_login_url,
     is_login_page_url,
     timetable_url,
 )
@@ -176,10 +177,18 @@ class MainWindow(QMainWindow):
         self._account_list.itemDoubleClicked.connect(self._on_item_double_clicked)
         side.addWidget(self._account_list, 1)
 
+        login_row = QHBoxLayout()
+        login_row.setSpacing(6)
         self._login_button = QPushButton("打开并登录")
         self._login_button.setObjectName("primary")
         self._login_button.clicked.connect(self._open_and_login)
-        side.addWidget(self._login_button)
+        login_row.addWidget(self._login_button, 3)
+
+        self._browser_button = QPushButton("浏览器登录")
+        self._browser_button.setToolTip("在系统默认浏览器中打开教务系统登录页")
+        self._browser_button.clicked.connect(self._open_in_default_browser)
+        login_row.addWidget(self._browser_button, 2)
+        side.addLayout(login_row)
 
         grid = QGridLayout()
         actions = [
@@ -554,6 +563,16 @@ class MainWindow(QMainWindow):
         if account_id is None:
             return
         self._begin_login(account_id)
+
+    def _open_in_default_browser(self) -> None:
+        url = external_login_url(self._url_combo.currentText())
+        self._save_url(url)
+        if not QDesktopServices.openUrl(QUrl(url)):
+            QMessageBox.warning(
+                self,
+                "打开失败",
+                "无法调用系统默认浏览器，请检查系统设置。",
+            )
 
     def _begin_login(self, account_id: int) -> bool:
         account = self._store.get_account(account_id)
