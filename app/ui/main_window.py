@@ -71,7 +71,10 @@ class AccountDialog(QDialog):
         self._nickname = QLineEdit(initial.get("nickname", ""))
         self._username = QLineEdit(initial.get("username", ""))
         self._password = QLineEdit(initial.get("password", ""))
-        self._password.setEchoMode(QLineEdit.EchoMode.Password)
+        # 密码明文显示，方便添加/编辑时核对实际输入
+        self._password.setEchoMode(QLineEdit.EchoMode.Normal)
+        self._password.setMinimumWidth(260)
+        self._password.setCursorPosition(0)
         self._notes = QLineEdit(initial.get("notes", ""))
 
         form = QFormLayout()
