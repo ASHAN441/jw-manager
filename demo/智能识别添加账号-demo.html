@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>教务系统管理器 · 智能识别添加账号 Demo</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --line: #e6e8eb;
+    --text: #1f2329;
+    --muted: #6b7280;
+    --primary: #2563eb;
+    --green: #16a34a;
+    --orange: #c2410c;
+    --red: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; min-height: 100vh; background: #dfe3e8;
+    display: flex; align-items: center; justify-content: center;
+    font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+    color: var(--text);
+  }
+  button, input, textarea { font-family: inherit; }
+  .window {
+    width: 1200px; height: 800px; background: var(--bg);
+    border-radius: 12px; overflow: hidden; display: flex;
+    box-shadow: 0 24px 70px rgba(15, 23, 42, .28); position: relative;
+  }
+
+  /* 背景：简化主界面 */
+  .sidebar {
+    width: 300px; flex: 0 0 300px; background: #fff;
+    border-right: 1px solid var(--line); padding: 14px;
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .side-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 7px; }
+  .side-title span {
+    font-size: 9.5px; color: #1d4ed8; background: #e0ebff;
+    border-radius: 8px; padding: 2px 7px;
+  }
+  .search {
+    height: 30px; border: 1px solid var(--line); border-radius: 7px;
+    background: #fafbfc; color: var(--muted); font-size: 11px;
+    display: flex; align-items: center; padding: 0 9px;
+  }
+  .session-line { font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; }
+  .session-line b { color: var(--text); }
+  .accounts { display: flex; flex-direction: column; gap: 4px; }
+  .account {
+    display: flex; align-items: center; gap: 9px; padding: 8px 9px;
+    border-radius: 8px; border: 1px solid transparent;
+  }
+  .account.active { background: #eef4ff; border-color: #c7d8ff; }
+  .avatar {
+    width: 30px; height: 30px; border-radius: 50%; background: #e0ebff;
+    color: #1d4ed8; display: grid; place-items: center;
+    font-size: 10px; font-weight: 600;
+  }
+  .account.active .avatar { background: var(--primary); color: #fff; }
+  .meta b { display: block; font-size: 12px; }
+  .meta span { display: block; font-size: 10px; color: var(--muted); }
+  .status { margin-left: auto; font-size: 9.5px; padding: 2px 7px; border-radius: 9px; background: #f3f4f6; color: var(--muted); }
+  .side-gap { flex: 1; }
+  .side-hint { font-size: 9.5px; color: var(--muted); background: #f8fafc; border: 1px solid var(--line); border-radius: 7px; padding: 7px 8px; line-height: 1.5; }
+  .side-btn { height: 28px; border-radius: 7px; border: 1px solid var(--line); background: #fff; font-size: 11px; color: var(--text); display: grid; place-items: center; }
+  .side-btn.primary { background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600; }
+  .side-btn.green { background: var(--green); color: #fff; border-color: var(--green); font-weight: 600; }
+  .side-btn.orange { background: var(--orange); color: #fff; border-color: var(--orange); font-weight: 600; }
+
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .topbar {
+    height: 54px; background: #fff; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 9px; padding: 0 14px;
+  }
+  .topbar .avatar { width: 32px; height: 32px; }
+  .topbar b { font-size: 13px; }
+  .topbar span { font-size: 10px; color: var(--muted); }
+  .topbar .chip { font-size: 9.5px; padding: 2px 7px; border-radius: 9px; background: #f3f4f6; color: var(--muted); }
+  .urlbar {
+    height: 44px; background: #fff; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 7px; padding: 0 12px;
+  }
+  .urlbar .fake-input {
+    flex: 1; height: 28px; border: 1px solid var(--line); border-radius: 6px;
+    background: #f8f9fb; color: #4b5563; font-size: 10px;
+    display: flex; align-items: center; padding: 0 9px;
+  }
+  .browser {
+    flex: 1; margin: 0 14px 14px; background: #fff;
+    border: 1px solid var(--line); border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    color: #9ca3af; font-size: 12px;
+  }
+
+  /* 遮罩与对话框 */
+  .overlay {
+    position: absolute; inset: 0; background: rgba(15, 23, 42, .38);
+    display: flex; align-items: center; justify-content: center; z-index: 20;
+    backdrop-filter: blur(1.5px);
+  }
+  .overlay.hidden { display: none; }
+  .dialog {
+    width: 570px; max-height: 750px; background: #fff;
+    border-radius: 12px; box-shadow: 0 24px 60px rgba(15, 23, 42, .35);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .dialog-head {
+    height: 52px; flex: 0 0 52px; padding: 0 18px;
+    display: flex; align-items: center; gap: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .dialog-head h2 { margin: 0; font-size: 15px; }
+  .badge {
+    font-size: 9.5px; color: #1d4ed8; background: #e0ebff;
+    border-radius: 8px; padding: 2px 7px;
+  }
+  .dialog-head .close {
+    margin-left: auto; width: 26px; height: 26px; border: none;
+    background: transparent; color: #6b7280; font-size: 17px; cursor: pointer;
+    border-radius: 6px;
+  }
+  .dialog-head .close:hover { background: #f3f4f6; }
+  .dialog-body {
+    padding: 14px 18px 12px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .smart-box {
+    background: #f8fafc; border: 1px solid var(--line);
+    border-radius: 9px; padding: 10px;
+  }
+  .smart-title { font-size: 11.5px; font-weight: 600; margin-bottom: 6px; }
+  .smart-title span { font-weight: 400; color: var(--muted); font-size: 10px; margin-left: 5px; }
+  textarea#raw {
+    width: 100%; height: 82px; resize: vertical; min-height: 64px;
+    border: 1px solid #d7dce3; border-radius: 7px; background: #fff;
+    padding: 8px 9px; font-size: 11.5px; line-height: 1.55; color: var(--text);
+    outline: none;
+  }
+  textarea#raw:focus { border-color: #9db8f8; box-shadow: 0 0 0 2px rgba(37, 99, 235, .1); }
+  .smart-actions { display: flex; align-items: center; gap: 6px; margin-top: 7px; flex-wrap: wrap; }
+  .sample-label { font-size: 9.5px; color: var(--muted); margin-left: auto; }
+  .sample {
+    border: 1px solid #e0e4ea; background: #fff; color: #4b5563;
+    border-radius: 5px; padding: 2px 6px; font-size: 9.5px; cursor: pointer;
+  }
+  .sample:hover { border-color: #b9cdfb; color: var(--primary); }
+  .preview-label { font-size: 9.5px; color: var(--muted); margin-top: 9px; }
+  .preview {
+    min-height: 38px; max-height: 70px; overflow-y: auto;
+    background: #fff; border: 1px dashed #d7dce3; border-radius: 6px;
+    padding: 7px 8px; font-size: 10.5px; line-height: 1.6;
+    white-space: pre-wrap; word-break: break-all;
+  }
+  .preview .placeholder { color: #9ca3af; }
+  mark { border-radius: 3px; padding: 0 2px; }
+  mark.id { background: #dbeafe; color: #1d4ed8; }
+  mark.pwd { background: #fef3c7; color: #92400e; }
+  mark.name { background: #dcfce7; color: #15803d; }
+
+  .form { display: flex; flex-direction: column; gap: 7px; }
+  .field label { display: block; font-size: 10.5px; color: var(--muted); margin-bottom: 3px; }
+  .field input {
+    width: 100%; height: 32px; border: 1px solid #d7dce3; border-radius: 6px;
+    padding: 0 9px; font-size: 11.5px; color: var(--text); background: #fff;
+    outline: none;
+  }
+  .field input:focus { border-color: #9db8f8; box-shadow: 0 0 0 2px rgba(37, 99, 235, .1); }
+  .field input.invalid { border-color: #f5a3a3; background: #fff8f8; }
+  .field-hint { font-size: 9.5px; color: var(--muted); min-height: 13px; }
+  .field-hint.good { color: #15803d; }
+  .field-hint.bad { color: var(--red); }
+
+  .pwd-checks { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
+  .check {
+    font-size: 9.5px; padding: 2px 6px; border-radius: 9px;
+    background: #f3f4f6; color: #9ca3af;
+    display: inline-flex; align-items: center; gap: 3px;
+  }
+  .check.ok { background: #e9f7ef; color: #15803d; }
+  .check.miss { background: #fff1f1; color: #b91c1c; }
+
+  .result-line {
+    font-size: 10px; color: #4b5563; background: #f8fafc;
+    border: 1px solid #eef0f3; border-radius: 7px; padding: 7px 8px;
+    line-height: 1.55;
+  }
+  .result-line b { color: var(--text); }
+  .result-line .warn { color: #b45309; }
+
+  .dialog-foot {
+    height: 52px; flex: 0 0 52px; border-top: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+    padding: 0 18px; background: #fff;
+  }
+  .btn {
+    height: 30px; padding: 0 12px; border-radius: 7px;
+    border: 1px solid var(--line); background: #fff; color: var(--text);
+    font-size: 11.5px; cursor: pointer;
+  }
+  .btn:hover { background: #f7f8fa; }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: #1d4ed8; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.small { height: 24px; font-size: 10px; padding: 0 8px; }
+
+  .toast {
+    position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%);
+    background: rgba(31, 35, 41, .92); color: #fff; border-radius: 7px;
+    padding: 7px 12px; font-size: 11px; z-index: 40;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, .2);
+  }
+  .toast.hidden { display: none; }
+  .reopen {
+    position: absolute; left: 16px; bottom: 16px; z-index: 30;
+    height: 30px; padding: 0 10px; border-radius: 7px;
+    border: 1px solid #c7d8ff; background: #eef4ff; color: #1d4ed8;
+    font-size: 11px; cursor: pointer;
+  }
+  .reopen.hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="window">
+  <aside class="sidebar">
+    <div class="side-title">教务系统管理器 <span>多开</span></div>
+    <div class="search">搜索昵称或用户名…</div>
+    <div class="session-line"><span>已开会话 <b>2 / 5</b> · 独立 Cookie</span><span>全部登录</span></div>
+    <div class="accounts">
+      <div class="account active"><div class="avatar">张</div><div class="meta"><b>张传山</b><span>24999186</span></div><span class="status">已登录</span></div>
+      <div class="account"><div class="avatar">Z</div><div class="meta"><b>ZQ</b><span>24999071</span></div><span class="status">未登录</span></div>
+      <div class="account"><div class="avatar">13</div><div class="meta"><b>24176013</b><span>24176013</span></div><span class="status">未登录</span></div>
+    </div>
+    <div class="side-gap"></div>
+    <div class="side-hint">已登录会话会保留；关闭会话才清除 Cookie。每会话约 150–250MB，建议 ≤ 5 个。</div>
+    <div class="side-btn primary">打开并登录</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
+      <div class="side-btn">复制用户名</div><div class="side-btn">复制密码</div>
+      <div class="side-btn">添加</div><div class="side-btn">编辑</div>
+    </div>
+    <div class="side-btn green">导出课表</div>
+    <div class="side-btn orange">评教</div>
+  </aside>
+  <main class="main">
+    <div class="topbar"><div class="avatar">张</div><b>张传山</b><span>24999186</span><span class="chip">已登录</span><span class="chip">独立会话</span></div>
+    <div class="urlbar"><div class="fake-input">http://192.168.186.200/jwglxt/xtgl/login_slogin.html</div><div class="fake-input">当前页面地址</div></div>
+    <div class="browser">多账号会话区域（demo 背景）</div>
+  </main>
+
+  <div class="overlay" id="overlay">
+    <div class="dialog">
+      <div class="dialog-head">
+        <h2>添加账号</h2>
+        <span class="badge">智能识别</span>
+        <button class="close" id="closeBtn" title="关闭">×</button>
+      </div>
+      <div class="dialog-body">
+        <div class="smart-box">
+          <div class="smart-title">粘贴一段账号信息 <span>自动识别学号 / 密码 / 昵称</span></div>
+          <textarea id="raw" placeholder="例如：24176044 Abc@1234 张三"></textarea>
+          <div class="smart-actions">
+            <button class="btn primary small" id="detectBtn">识别</button>
+            <button class="btn small" id="clearBtn">清空</button>
+            <span class="sample-label">示例：</span>
+            <button class="sample" data-sample="0">开头姓名</button>
+            <button class="sample" data-sample="1">带标签</button>
+            <button class="sample" data-sample="2">纯文本</button>
+            <button class="sample" data-sample="3">有干扰</button>
+            <button class="sample" data-sample="4">密码不合规</button>
+          </div>
+          <div class="preview-label">识别预览</div>
+          <div class="preview" id="preview"><span class="placeholder">粘贴后自动识别；蓝色=学号，黄色=密码，绿色=昵称</span></div>
+        </div>
+
+        <div class="form">
+          <div class="field">
+            <label>学号</label>
+            <input id="username" maxlength="8" placeholder="8 位纯数字">
+            <div class="field-hint" id="idHint"></div>
+          </div>
+          <div class="field">
+            <label>密码</label>
+            <input id="password" placeholder="大小写字母 + 数字 + 特殊字符">
+            <div class="pwd-checks" id="pwdChecks"></div>
+          </div>
+          <div class="field">
+            <label>昵称（可选）</label>
+            <input id="nickname" maxlength="30" placeholder="不填则使用学号">
+            <div class="field-hint" id="nickHint">未填写昵称时，保存将使用学号作为昵称</div>
+          </div>
+          <div class="field">
+            <label>备注（可选）</label>
+            <input id="notes" maxlength="100" placeholder="例如：班级、用途">
+          </div>
+        </div>
+
+        <div class="result-line" id="resultLine">等待识别…</div>
+      </div>
+      <div class="dialog-foot">
+        <button class="btn" id="cancelBtn">取消</button>
+        <button class="btn primary" id="saveBtn" disabled>保存</button>
+      </div>
+    </div>
+  </div>
+  <button class="reopen hidden" id="reopenBtn">+ 打开添加账号</button>
+  <div class="toast hidden" id="toast"></div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const SAMPLES = [
+    '张小明 24176044 Qwer!234',
+    '学号：24176044\n密码：Xy7#kLm9\n姓名：张三',
+    '24176044 Qwer!234',
+    '班级编号 20261234，学号 24176044，登录密码：Abc@123456，姓名：李四',
+    '24176044 abc12345'
+  ];
+
+  const el = (id) => document.getElementById(id);
+  const raw = el('raw');
+  const username = el('username');
+  const password = el('password');
+  const nickname = el('nickname');
+  const notes = el('notes');
+  const preview = el('preview');
+  const resultLine = el('resultLine');
+  const saveBtn = el('saveBtn');
+  const overlay = el('overlay');
+  const toast = el('toast');
+  let detected = { id: '', pwd: '', nick: '', idStart: -1, pwdStart: -1, nickStart: -1 };
+  let saveTimer = null;
+
+  function esc(text) {
+    return String(text).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  function cleanToken(token) {
+    return (token || '').replace(/^[：:，,。；;、=]+|[：:，,。；;、=]+$/g, '').trim();
+  }
+
+  function pwdChecks(value) {
+    return {
+      upper: /[A-Z]/.test(value),
+      lower: /[a-z]/.test(value),
+      digit: /\d/.test(value),
+      special: /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?~`]/.test(value),
+      length: value.length >= 8
+    };
+  }
+
+  function isStrong(value) {
+    const c = pwdChecks(value);
+    return c.upper && c.lower && c.digit && c.special && c.length;
+  }
+
+  function detect(text) {
+    const result = { id: '', pwd: '', nick: '', idStart: -1, pwdStart: -1, nickStart: -1 };
+
+    const idLabel = text.match(/(?:学号|账号|用户名|student\s*id|id)\s*[:：=]?\s*(\d{8})(?!\d)/i);
+    const idStart = text.match(/^\s*(\d{8})(?!\d)/);
+    const idAny = text.match(/(?<!\d)(\d{8})(?!\d)/);
+    const idMatch = idLabel || idStart || idAny;
+    if (idMatch) {
+      result.id = idMatch[1];
+      result.idStart = idMatch.index + idMatch[0].indexOf(idMatch[1]);
+    }
+
+    const pwdLabel = text.match(/(?:密码|登录密码|初始密码|pwd|password)\s*[:：=]?\s*([^\s，。；、,;]+)/i);
+    let pwd = pwdLabel ? cleanToken(pwdLabel[1]) : '';
+    let pwdPos = pwdLabel && pwd ? pwdLabel.index + pwdLabel[0].lastIndexOf(pwd) : -1;
+    if (!pwd) {
+      const tokens = text.split(/[\s，。；、,;]+/).map(cleanToken).filter(Boolean);
+      const strong = tokens.filter(isStrong);
+      if (strong.length) {
+        pwd = strong[strong.length - 1];
+        pwdPos = text.lastIndexOf(pwd);
+      } else {
+        const candidates = tokens.filter((token) =>
+          token !== result.id && /[A-Za-z]/.test(token) && token.length >= 6
+        );
+        if (candidates.length) {
+          pwd = candidates[candidates.length - 1];
+          pwdPos = text.lastIndexOf(pwd);
+        }
+      }
+    }
+    result.pwd = pwd;
+    result.pwdStart = pwdPos;
+
+    const nameLabel = text.match(/(?:姓名|昵称|名字|name)\s*[:：=]?\s*([\u4e00-\u9fa5A-Za-z][\u4e00-\u9fa5A-Za-z0-9]{1,15})/i);
+    if (nameLabel) {
+      result.nick = nameLabel[1];
+      result.nickStart = nameLabel.index + nameLabel[0].indexOf(nameLabel[1]);
+    } else {
+      const lead = text.match(/^\s*([\u4e00-\u9fa5]{2,4})(?=\s|\d)/);
+      const stop = ['学号', '账号', '密码', '姓名', '昵称', '名字', '班级', '专业', '登录'];
+      if (lead && !stop.includes(lead[1])) {
+        result.nick = lead[1];
+        result.nickStart = lead.index + lead[0].indexOf(lead[1]);
+      }
+    }
+    return result;
+  }
+
+  function renderPreview(text, d) {
+    if (!text.trim()) {
+      preview.innerHTML = '<span class="placeholder">粘贴后自动识别；蓝色=学号，黄色=密码，绿色=昵称</span>';
+      return;
+    }
+    const marks = [];
+    if (d.idStart >= 0 && d.id) marks.push({ start: d.idStart, end: d.idStart + d.id.length, kind: 'id' });
+    if (d.pwdStart >= 0 && d.pwd) marks.push({ start: d.pwdStart, end: d.pwdStart + d.pwd.length, kind: 'pwd' });
+    if (d.nickStart >= 0 && d.nick) marks.push({ start: d.nickStart, end: d.nickStart + d.nick.length, kind: 'name' });
+    marks.sort((a, b) => a.start - b.start);
+    let html = '';
+    let last = 0;
+    for (const m of marks) {
+      if (m.start < last || m.start < 0 || m.end > text.length) continue;
+      html += esc(text.slice(last, m.start)) + '<mark class="' + m.kind + '">' + esc(text.slice(m.start, m.end)) + '</mark>';
+      last = m.end;
+    }
+    html += esc(text.slice(last));
+    preview.innerHTML = html.replace(/\n/g, '<br>');
+  }
+
+  function renderChecks(value) {
+    const c = pwdChecks(value);
+    const items = [
+      ['大写字母', c.upper], ['小写字母', c.lower], ['数字', c.digit],
+      ['特殊字符', c.special], ['≥ 8 位', c.length]
+    ];
+    el('pwdChecks').innerHTML = items.map(([label, ok]) =>
+      '<span class="check ' + (ok ? 'ok' : (value ? 'miss' : '')) + '">' +
+      (ok ? '✓ ' : '') + label + '</span>'
+    ).join('');
+    return c.upper && c.lower && c.digit && c.special && c.length;
+  }
+
+  function validate() {
+    const idValue = username.value.trim();
+    const idValid = /^\d{8}$/.test(idValue);
+    username.classList.toggle('invalid', Boolean(idValue) && !idValid);
+    const idHint = el('idHint');
+    if (!idValue) {
+      idHint.textContent = '需要填写 8 位纯数字学号';
+      idHint.className = 'field-hint bad';
+    } else if (!idValid) {
+      idHint.textContent = '学号必须是 8 位纯数字';
+      idHint.className = 'field-hint bad';
+    } else {
+      idHint.textContent = '✓ 8 位学号';
+      idHint.className = 'field-hint good';
+    }
+
+    const pwdValid = renderChecks(password.value);
+    password.classList.toggle('invalid', Boolean(password.value) && !pwdValid);
+
+    const nickValue = nickname.value.trim();
+    const nickHint = el('nickHint');
+    if (nickValue) {
+      nickHint.textContent = '昵称：' + nickValue;
+      nickHint.className = 'field-hint good';
+    } else if (idValid) {
+      nickHint.textContent = '未填写昵称，保存时将使用学号 ' + idValue + ' 作为昵称';
+      nickHint.className = 'field-hint';
+    } else {
+      nickHint.textContent = '未填写昵称时，保存将使用学号作为昵称';
+      nickHint.className = 'field-hint';
+    }
+
+    saveBtn.disabled = !(idValid && pwdValid);
+
+    const missing = [];
+    if (password.value) {
+      const c = pwdChecks(password.value);
+      if (!c.upper) missing.push('大写字母');
+      if (!c.lower) missing.push('小写字母');
+      if (!c.digit) missing.push('数字');
+      if (!c.special) missing.push('特殊字符');
+      if (!c.length) missing.push('≥ 8 位');
+    }
+    if (idValid && pwdValid) {
+      const finalNick = nickValue || idValue;
+      resultLine.innerHTML = '识别通过：学号 <b>' + esc(idValue) + '</b> · 密码 <b>' + esc(password.value) +
+        '</b> · 昵称 <b>' + esc(finalNick) + '</b>' + (nickValue ? '' : '（未填写，使用学号）');
+    } else if (password.value && missing.length) {
+      resultLine.innerHTML = '<span class="warn">密码不满足要求：缺少 ' + missing.join('、') + '</span>';
+    } else {
+      resultLine.textContent = '请补全 8 位学号和符合要求的密码。';
+    }
+  }
+
+  function runDetect() {
+    const text = raw.value;
+    detected = detect(text);
+    renderPreview(text, detected);
+    username.value = detected.id || '';
+    password.value = detected.pwd || '';
+    nickname.value = detected.nick || '';
+    validate();
+    if (!text.trim()) {
+      resultLine.textContent = '等待粘贴账号信息…';
+    }
+  }
+
+  function fill(text) {
+    raw.value = text;
+    notes.value = '';
+    runDetect();
+  }
+
+  function showToast(message) {
+    toast.textContent = message;
+    toast.classList.remove('hidden');
+    setTimeout(() => toast.classList.add('hidden'), 2400);
+  }
+
+  function closeDialog() {
+    overlay.classList.add('hidden');
+    el('reopenBtn').classList.remove('hidden');
+  }
+
+  function openDialog() {
+    overlay.classList.remove('hidden');
+    el('reopenBtn').classList.add('hidden');
+    el('closeBtn').focus();
+  }
+
+  // 初始示例：带标签，学号/密码/姓名都能识别
+  raw.value = SAMPLES[1];
+  runDetect();
+
+  let debounce = null;
+  raw.addEventListener('input', () => {
+    clearTimeout(debounce);
+    debounce = setTimeout(runDetect, 220);
+  });
+
+  el('detectBtn').addEventListener('click', runDetect);
+  el('clearBtn').addEventListener('click', () => {
+    raw.value = '';
+    username.value = '';
+    password.value = '';
+    nickname.value = '';
+    notes.value = '';
+    detected = { id: '', pwd: '', nick: '', idStart: -1, pwdStart: -1, nickStart: -1 };
+    renderPreview('', detected);
+    validate();
+    resultLine.textContent = '等待粘贴账号信息…';
+  });
+
+  document.querySelectorAll('.sample').forEach((button) => {
+    button.addEventListener('click', () => fill(SAMPLES[Number(button.dataset.sample)]));
+  });
+
+  username.addEventListener('input', () => {
+    username.value = username.value.replace(/\D/g, '').slice(0, 8);
+    validate();
+  });
+  password.addEventListener('input', validate);
+  nickname.addEventListener('input', validate);
+
+  el('saveBtn').addEventListener('click', () => {
+    if (saveBtn.disabled) return;
+    const finalNick = nickname.value.trim() || username.value.trim();
+    showToast('演示：将保存账号 ' + username.value.trim() + '（昵称：' + finalNick + '）');
+    saveBtn.disabled = true;
+    saveBtn.textContent = '已保存（演示）';
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveBtn.textContent = '保存';
+      validate();
+    }, 1400);
+  });
+
+  el('closeBtn').addEventListener('click', closeDialog);
+  el('cancelBtn').addEventListener('click', closeDialog);
+  el('reopenBtn').addEventListener('click', openDialog);
+  overlay.addEventListener('click', (event) => {
+    if (event.target === overlay) closeDialog();
+  });
+})();
+</script>
+</body>
+</html>
