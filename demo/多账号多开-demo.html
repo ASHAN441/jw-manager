@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>教务系统管理器 · 多账号多开 Demo</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --line: #e6e8eb;
+    --text: #1f2329;
+    --muted: #6b7280;
+    --primary: #2563eb;
+    --green: #16a34a;
+    --orange: #c2410c;
+    --soft: #eef4ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: #dfe3e8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+    color: var(--text);
+  }
+  button, input { font-family: inherit; }
+  .window {
+    width: 1200px;
+    height: 800px;
+    background: var(--bg);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    box-shadow: 0 24px 70px rgba(15, 23, 42, .28);
+    position: relative;
+  }
+
+  /* ---------- 左侧账号栏 ---------- */
+  .sidebar {
+    width: 300px;
+    flex: 0 0 300px;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .brand { display: flex; align-items: center; gap: 9px; padding: 2px 2px 4px; }
+  .logo {
+    width: 32px; height: 32px; border-radius: 9px;
+    background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+    color: #fff; display: grid; place-items: center;
+    font-size: 15px; font-weight: 700;
+  }
+  .brand b { font-size: 15px; letter-spacing: .2px; }
+  .badge {
+    margin-left: auto; font-size: 10px; color: #1d4ed8;
+    background: #e0ebff; border-radius: 999px; padding: 3px 7px;
+  }
+  .search {
+    width: 100%; height: 32px; padding: 0 10px;
+    border: 1px solid var(--line); border-radius: 7px;
+    background: #fafbfc; color: var(--text); font-size: 12px;
+    outline: none;
+  }
+  .search:focus { border-color: #b9cdfb; background: #fff; }
+  .session-line {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; color: var(--muted); padding: 0 2px;
+  }
+  .session-line b { color: var(--text); }
+  .link {
+    border: none; background: transparent; color: var(--primary);
+    font-size: 11px; cursor: pointer; padding: 0; text-decoration: underline;
+  }
+  .accounts {
+    flex: 1; min-height: 120px; overflow: auto;
+    display: flex; flex-direction: column; gap: 4px;
+    padding-right: 2px;
+  }
+  .account {
+    display: flex; align-items: center; gap: 9px;
+    padding: 8px 9px; border-radius: 8px; cursor: pointer;
+    border: 1px solid transparent; transition: background .15s, border-color .15s;
+  }
+  .account:hover { background: #f7f9fc; }
+  .account.active { background: var(--soft); border-color: #c7d8ff; }
+  .avatar {
+    width: 32px; height: 32px; flex: 0 0 32px; border-radius: 50%;
+    background: #e0ebff; color: #1d4ed8;
+    display: grid; place-items: center; font-size: 12px; font-weight: 700;
+  }
+  .account.active .avatar { background: var(--primary); color: #fff; }
+  .meta { flex: 1; min-width: 0; }
+  .meta b {
+    display: block; font-size: 12.5px; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .meta span { display: block; font-size: 10.5px; color: var(--muted); margin-top: 1px; }
+  .status {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 10.5px; padding: 3px 7px; border-radius: 999px;
+    white-space: nowrap;
+  }
+  .status.online { color: #15803d; background: #e9f7ef; }
+  .status.offline { color: #6b7280; background: #f3f4f6; }
+  .status.logging { color: #1d4ed8; background: #e0ebff; }
+  .status.running { color: var(--orange); background: #fff1e8; }
+  .spinner {
+    width: 8px; height: 8px; border-radius: 50%;
+    border: 2px solid #f3c3a6; border-top-color: var(--orange);
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .add-account {
+    margin-top: 2px; padding: 7px 9px; border: 1px dashed #cfd5dd;
+    border-radius: 8px; color: var(--muted); font-size: 11.5px;
+    cursor: pointer; text-align: center;
+  }
+  .add-account:hover { color: var(--primary); border-color: #b9cdfb; background: #f8fbff; }
+  .hint-card {
+    margin-top: auto; background: #f8fafc; border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 9px; font-size: 10.5px;
+    color: var(--muted); line-height: 1.6;
+  }
+  .hint-card b { display: block; color: var(--text); font-size: 11px; margin-bottom: 2px; }
+  .link:disabled { cursor: default; text-decoration: none; }
+
+  .btn {
+    height: 34px; padding: 0 10px; border-radius: 7px;
+    border: 1px solid var(--line); background: #fff; color: var(--text);
+    font-size: 12.5px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  }
+  .btn:hover { background: #f7f8fa; }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: #1d4ed8; }
+  .btn.primary.online { background: #e9f7ef; color: #15803d; border-color: #c7ead4; }
+  .btn.primary.online:disabled { opacity: 1; }
+  .btn.export { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+  .btn.export:hover { background: #15803d; }
+  .btn.eval { background: var(--orange); border-color: var(--orange); color: #fff; font-weight: 600; }
+  .btn.eval:hover { background: #9a3412; }
+  .btn.batch { height: 28px; font-size: 11.5px; color: var(--orange); border-color: #f3c3a6; background: #fff8f3; }
+  .btn.batch:hover { background: #fff1e8; }
+  .btn.small { height: 26px; font-size: 11px; padding: 0 8px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .grid .btn { height: 30px; font-size: 11.5px; }
+
+  /* ---------- 主区域 ---------- */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .banner {
+    height: 36px; flex: 0 0 36px;
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 16px; background: #f0f5ff;
+    border-bottom: 1px solid #dbe6ff;
+    font-size: 11.5px; color: #31508a;
+  }
+  .banner .tag {
+    background: var(--primary); color: #fff;
+    border-radius: 4px; padding: 2px 6px; font-size: 10px;
+  }
+  .banner button {
+    margin-left: auto; border: none; background: transparent;
+    color: var(--primary); font-size: 11.5px; cursor: pointer;
+    text-decoration: underline;
+  }
+  .topbar {
+    height: 58px; flex: 0 0 58px; padding: 0 16px;
+    display: flex; align-items: center; gap: 10px;
+    background: #fff; border-bottom: 1px solid var(--line);
+  }
+  .current-avatar {
+    width: 34px; height: 34px; border-radius: 50%;
+    background: #e0ebff; color: #1d4ed8;
+    display: grid; place-items: center; font-size: 12px; font-weight: 700;
+  }
+  .current-meta b { display: block; font-size: 13.5px; }
+  .current-meta span { display: block; font-size: 11px; color: var(--muted); }
+  .chip {
+    font-size: 10.5px; padding: 3px 8px; border-radius: 999px;
+    background: #f3f4f6; color: #4b5563; white-space: nowrap;
+  }
+  .chip.online { background: #e9f7ef; color: #15803d; }
+  .chip.running { background: #fff1e8; color: var(--orange); }
+  .chip.offline { background: #f3f4f6; color: #6b7280; }
+  .chip.logging { background: #e0ebff; color: #1d4ed8; }
+  .top-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .urlbar {
+    height: 46px; flex: 0 0 46px; padding: 8px 16px;
+    background: #fff; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .urlbar input {
+    flex: 1; height: 30px; padding: 0 10px;
+    border: 1px solid var(--line); border-radius: 6px;
+    background: #f8f9fb; color: #4b5563; font-size: 11px;
+  }
+  .urlbar .lock { font-size: 10px; color: #15803d; background: #e9f7ef; border-radius: 4px; padding: 2px 5px; }
+
+  .browser {
+    flex: 1; min-height: 0; margin: 0 16px;
+    background: #fff; border: 1px solid var(--line);
+    border-radius: 10px; overflow: hidden; position: relative;
+  }
+  .page {
+    position: absolute; inset: 0; overflow: auto;
+    display: none; padding: 18px 20px;
+  }
+  .page.active { display: block; }
+  .page[data-page="eval"].active,
+  .page[data-page="done"].active { display: flex; flex-direction: column; }
+
+  /* 首页 */
+  .portal-head {
+    display: flex; align-items: flex-start; justify-content: space-between;
+    background: linear-gradient(135deg, #eff6ff, #f8fbff);
+    border: 1px solid #dbeafe; border-radius: 10px;
+    padding: 16px 18px;
+  }
+  .eyebrow { font-size: 10.5px; color: #2563eb; letter-spacing: .5px; }
+  .portal-head h2 { margin: 5px 0 3px; font-size: 20px; }
+  .portal-head p { margin: 0; font-size: 11.5px; color: var(--muted); }
+  .portal-badge {
+    font-size: 10.5px; color: #15803d; background: #e9f7ef;
+    border-radius: 999px; padding: 4px 9px;
+  }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 14px 0 18px; }
+  .card {
+    border: 1px solid var(--line); border-radius: 9px;
+    padding: 12px 14px; background: #fff;
+  }
+  .card span { font-size: 11px; color: var(--muted); }
+  .card b { display: block; font-size: 22px; margin-top: 4px; }
+  .card small { font-size: 10.5px; color: #15803d; }
+  .section-title { font-size: 13px; margin: 0 0 8px; }
+  .timetable { width: 100%; border-collapse: collapse; font-size: 11px; }
+  .timetable th, .timetable td { border: 1px solid var(--line); padding: 7px 8px; text-align: left; }
+  .timetable th { background: #f8fafc; color: var(--muted); font-weight: 500; }
+  .course-tag { display: inline-block; padding: 2px 5px; border-radius: 4px; background: #eef4ff; color: #1d4ed8; font-size: 10px; }
+
+  /* 登录页 */
+  .login-wrap {
+    height: 100%; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 30% 20%, #eff6ff, #f8fafc 60%);
+  }
+  .login-card {
+    width: 360px; background: #fff; border: 1px solid var(--line);
+    border-radius: 12px; padding: 24px; box-shadow: 0 12px 30px rgba(15, 23, 42, .08);
+  }
+  .login-card h2 { margin: 0 0 4px; font-size: 18px; }
+  .login-sub { margin: 0 0 18px; font-size: 11px; color: var(--muted); }
+  .login-card label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 12px; }
+  .login-card input {
+    width: 100%; height: 34px; margin-top: 5px; padding: 0 10px;
+    border: 1px solid var(--line); border-radius: 6px;
+    background: #fafbfc; font-size: 12px; color: var(--text);
+  }
+  .login-card .btn { width: 100%; margin-top: 4px; }
+  .login-note { margin: 12px 0 0; font-size: 10.5px; color: var(--muted); text-align: center; }
+
+  /* 评教页 */
+  .page[data-page="eval"] { padding: 14px 16px; overflow: hidden; }
+  .eval-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .eval-head h2 { margin: 0; font-size: 16px; }
+  .eval-head p { margin: 3px 0 0; font-size: 11px; color: var(--muted); }
+  .eval-head p b { color: var(--orange); }
+  .eval-body { flex: 1; min-height: 0; display: flex; gap: 10px; }
+  .course-list {
+    width: 246px; flex: 0 0 246px; overflow: auto;
+    border: 1px solid var(--line); border-radius: 8px; background: #fbfcfd;
+  }
+  .course {
+    padding: 8px 10px; border-bottom: 1px solid #eef0f3; cursor: pointer;
+    border-left: 3px solid transparent;
+  }
+  .course:last-child { border-bottom: none; }
+  .course.active { background: #fff; border-left-color: var(--primary); }
+  .course b { display: block; font-size: 11.5px; font-weight: 600; }
+  .course span { display: block; font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+  .course .unrated { color: #dc2626; }
+  .eval-form {
+    flex: 1; min-width: 0; overflow: auto;
+    border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
+  }
+  .form-head { font-size: 11px; color: var(--muted); padding-bottom: 8px; border-bottom: 1px dashed var(--line); }
+  .form-head b { color: var(--text); }
+  .question { padding: 10px 0; border-bottom: 1px dashed #eef0f3; }
+  .question p { margin: 0 0 7px; font-size: 11.5px; }
+  .question p em { color: #dc2626; font-style: normal; margin-right: 3px; }
+  .options { display: flex; gap: 14px; font-size: 11px; color: #4b5563; }
+  .options label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+  .form-actions { display: flex; gap: 8px; justify-content: flex-end; padding-top: 12px; }
+  .assistant {
+    position: absolute; right: 14px; bottom: 14px; width: 250px;
+    background: #222; color: #fff; border-radius: 9px;
+    padding: 12px; box-shadow: 0 10px 26px rgba(0, 0, 0, .32);
+    z-index: 5;
+  }
+  .assistant-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; }
+  .assistant-head span { font-size: 10px; color: #a3a3a3; font-weight: 400; }
+  .assistant-status { font-size: 10.5px; color: #c7c7c7; margin-top: 8px; }
+  .assistant-progress { height: 6px; background: #3a3a3a; border-radius: 999px; overflow: hidden; margin-top: 6px; }
+  .assistant-progress i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #f59e0b, #c2410c); border-radius: 999px; transition: width .25s; }
+  .assistant-meta { display: flex; justify-content: space-between; font-size: 9.5px; color: #9a9a9a; margin-top: 5px; }
+  .assistant .btn { margin-top: 8px; width: 100%; background: #333; color: #fff; border-color: #444; }
+  .assistant .btn:hover { background: #3d3d3d; }
+
+  /* 完成页 */
+  .page[data-page="done"] { align-items: center; justify-content: center; }
+  .done-wrap { text-align: center; }
+  .done-icon {
+    width: 58px; height: 58px; border-radius: 50%;
+    background: #e9f7ef; color: #16a34a; font-size: 30px;
+    display: grid; place-items: center; margin: 0 auto 12px;
+  }
+  .done-wrap h2 { margin: 0 0 6px; font-size: 18px; }
+  .done-wrap p { margin: 0 0 16px; font-size: 12px; color: var(--muted); }
+
+  /* 任务栏 */
+  .taskbar {
+    margin: 10px 16px 14px; flex: 0 0 auto;
+    background: #fff; border: 1px solid var(--line);
+    border-radius: 10px; padding: 9px 12px; min-height: 72px;
+  }
+  .task-head { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); margin-bottom: 5px; }
+  .task-head b { color: var(--text); }
+  .task-empty { font-size: 11.5px; color: var(--muted); padding: 9px 0; }
+  .task-list { display: flex; flex-direction: column; gap: 4px; max-height: 74px; overflow: auto; }
+  .task-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+  .task-row:hover { background: #f7f9fc; }
+  .task-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 7px; }
+  .task-name { width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .progress { flex: 1; height: 6px; background: #eef0f3; border-radius: 999px; overflow: hidden; }
+  .progress > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #f59e0b, #c2410c); border-radius: 999px; transition: width .25s; }
+  .progress.green > i { background: linear-gradient(90deg, #34d399, #16a34a); }
+  .task-pct { width: 38px; text-align: right; color: var(--muted); }
+  .task-stop { border: none; background: transparent; color: var(--orange); font-size: 11px; cursor: pointer; }
+  .task-stop:hover { text-decoration: underline; }
+
+  /* 弹窗 */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(15, 23, 42, .35);
+    display: none; align-items: center; justify-content: center; z-index: 50;
+  }
+  .modal-backdrop.show { display: flex; }
+  .modal {
+    width: 430px; background: #fff; border-radius: 12px;
+    padding: 18px 20px; box-shadow: 0 20px 50px rgba(15, 23, 42, .3);
+  }
+  .modal h3 { margin: 0 0 8px; font-size: 15px; }
+  .modal p { margin: 0 0 10px; font-size: 12px; line-height: 1.65; color: #4b5563; }
+  .modal ul.notes { margin: 6px 0 0; padding-left: 18px; font-size: 12px; line-height: 1.8; color: #4b5563; }
+  .modal ul.notes b { color: var(--text); }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .modal-actions .btn { min-width: 72px; }
+
+  .toasts {
+    position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    z-index: 60; pointer-events: none;
+  }
+  .toast {
+    background: rgba(31, 35, 41, .92); color: #fff;
+    border-radius: 7px; padding: 8px 12px; font-size: 11.5px;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, .2);
+    animation: toast-in .18s ease-out;
+  }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+</style>
+</head>
+<body>
+<div class="window">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo">教</div>
+      <b>教务系统管理器</b>
+      <span class="badge">多开模式</span>
+    </div>
+    <input class="search" id="search" placeholder="搜索账号 / 用户名">
+    <div class="session-line">
+      <span>已开会话 <b id="sessionCount">2 / 5</b> · 独立 Cookie</span>
+      <button class="link" id="loginAll">全部登录</button>
+    </div>
+
+    <div class="accounts" id="accounts">
+      <div class="account" data-id="1">
+        <div class="avatar">张</div>
+        <div class="meta"><b>张传山</b><span>24999186</span></div>
+        <span class="status online">已登录</span>
+      </div>
+      <div class="account" data-id="2">
+        <div class="avatar">Z</div>
+        <div class="meta"><b>ZQ</b><span>24999071</span></div>
+        <span class="status offline">未登录</span>
+      </div>
+      <div class="account active" data-id="3">
+        <div class="avatar">13</div>
+        <div class="meta"><b>24176013</b><span>24176013</span></div>
+        <span class="status running"><span class="spinner"></span>评教 42%</span>
+      </div>
+      <div class="add-account" id="addAccount">+ 添加账号</div>
+      <div class="hint-card">
+        <b>多开说明</b>
+        已登录会话会保留；关闭会话才清除 Cookie。每个会话约 150–250MB，建议 ≤ 5 个。
+      </div>
+    </div>
+
+    <button class="btn primary" id="loginBtn">已登录</button>
+    <button class="btn" id="browserLogin">浏览器登录</button>
+    <div class="grid">
+      <button class="btn" data-action="copy-user">复制用户名</button>
+      <button class="btn" data-action="copy-pass">复制密码</button>
+      <button class="btn" data-action="edit">编辑账号</button>
+      <button class="btn" data-action="delete">删除账号</button>
+    </div>
+    <button class="btn export" id="exportBtn">导出课表</button>
+    <button class="btn eval" id="evalBtn">评教</button>
+    <button class="btn batch" id="batchBtn">批量评教（已登录账号）</button>
+    <button class="btn" id="aboutBtn">关于</button>
+  </aside>
+
+  <main class="main">
+    <div class="banner">
+      <span class="tag">演示</span>
+      <span>每个账号独立会话，左侧点击切换；导出/评教在后台继续。</span>
+      <button id="designBtn">设计说明</button>
+    </div>
+
+    <div class="topbar">
+      <div class="current-avatar" id="currentAvatar">13</div>
+      <div class="current-meta">
+        <b id="currentName">24176013</b>
+        <span id="currentUser">24176013</span>
+      </div>
+      <span class="chip running" id="currentStatus">评教 42%</span>
+      <span class="chip">独立会话</span>
+      <div class="top-actions">
+        <button class="btn small" id="closeSession">关闭会话</button>
+      </div>
+    </div>
+
+    <div class="urlbar">
+      <span class="lock">内网</span>
+      <input id="urlInput" readonly value="">
+    </div>
+
+    <div class="browser">
+      <!-- 首页 -->
+      <div class="page" data-page="home">
+        <div class="portal-head">
+          <div>
+            <div class="eyebrow">教学管理信息服务平台</div>
+            <h2>欢迎，<span data-home-name>张传山</span></h2>
+            <p>2026—2027 学年第一学期 · 学生</p>
+          </div>
+          <span class="portal-badge">已登录</span>
+        </div>
+        <div class="cards">
+          <div class="card"><span>本学期课程</span><b data-home-courses>8</b><small>门</small></div>
+          <div class="card"><span>待评教</span><b data-home-pending>0</b><small>门次</small></div>
+          <div class="card"><span>课表导出</span><b>PDF</b><small>随时可用</small></div>
+        </div>
+        <h3 class="section-title">本周课表</h3>
+        <table class="timetable">
+          <tr><th>时间</th><th>周一</th><th>周二</th><th>周三</th><th>周四</th><th>周五</th></tr>
+          <tr><td>1-2 节</td><td><span class="course-tag">仓储管理</span></td><td></td><td><span class="course-tag">市场营销学</span></td><td></td><td><span class="course-tag">电子商务</span></td></tr>
+          <tr><td>3-4 节</td><td></td><td><span class="course-tag">物流信息管理</span></td><td></td><td><span class="course-tag">运筹学</span></td><td></td></tr>
+          <tr><td>5-6 节</td><td><span class="course-tag">财务会计</span></td><td></td><td><span class="course-tag">计量经济学</span></td><td></td><td><span class="course-tag">形势与政策3</span></td></tr>
+        </table>
+      </div>
+
+      <!-- 登录页 -->
+      <div class="page" data-page="login">
+        <div class="login-wrap">
+          <div class="login-card">
+            <h2>教务系统登录</h2>
+            <p class="login-sub">该账号尚未登录；登录后会保留独立会话</p>
+            <label>用户名<input readonly data-login-user value="ZQ"></label>
+            <label>密码<input readonly value="••••••••••"></label>
+            <button class="btn primary">登录</button>
+            <p class="login-note">演示：点击左侧「打开并登录」完成登录</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 评教页 -->
+      <div class="page" data-page="eval">
+        <div class="eval-head">
+          <div>
+            <h2>学生评价</h2>
+            <p>可评价教学班：未评 <b>11</b> 门次 · <span data-eval-account>24176013</span></p>
+          </div>
+          <span class="chip running" id="evalChip">评教运行中 42%</span>
+        </div>
+        <div class="eval-body">
+          <div class="course-list">
+            <div class="course active"><b>中国传统文化概论</b><span>吕老师 · <i class="unrated">未评</i></span></div>
+            <div class="course"><b>中西方经典音乐之旅</b><span>王老师 · <i class="unrated">未评</i></span></div>
+            <div class="course"><b>仓储管理</b><span>陈老师 · <i class="unrated">未评</i></span></div>
+            <div class="course"><b>市场营销学</b><span>鲁老师 · <i class="unrated">未评</i></span></div>
+            <div class="course"><b>形势与政策3</b><span>华老师 · <i class="unrated">未评</i></span></div>
+            <div class="course"><b>物流信息管理</b><span>孙老师 · <i class="unrated">未评</i></span></div>
+            <div class="course"><b>电子商务</b><span>杨老师 · <i class="unrated">未评</i></span></div>
+            <div class="course"><b>职业发展与就业指导</b><span>付老师 · <i class="unrated">未评</i></span></div>
+          </div>
+          <div class="eval-form">
+            <div class="form-head">当前评价课程：<b>中国传统文化概论</b> · 教师：吕老师</div>
+            <div class="question">
+              <p><em>*</em>（1）爱国爱生，诲人不倦</p>
+              <div class="options">
+                <label><input type="radio" name="q1" checked>优秀</label>
+                <label><input type="radio" name="q1">良好</label>
+                <label><input type="radio" name="q1">合格</label>
+                <label><input type="radio" name="q1">不合格</label>
+              </div>
+            </div>
+            <div class="question">
+              <p><em>*</em>（2）品行端庄，言传身教</p>
+              <div class="options">
+                <label><input type="radio" name="q2" checked>优秀</label>
+                <label><input type="radio" name="q2">良好</label>
+                <label><input type="radio" name="q2">合格</label>
+                <label><input type="radio" name="q2">不合格</label>
+              </div>
+            </div>
+            <div class="question">
+              <p><em>*</em>（3）处事公正，一视同仁</p>
+              <div class="options">
+                <label><input type="radio" name="q3" checked>优秀</label>
+                <label><input type="radio" name="q3">良好</label>
+                <label><input type="radio" name="q3">合格</label>
+                <label><input type="radio" name="q3">不合格</label>
+              </div>
+            </div>
+            <div class="question">
+              <p><em>*</em>（4）内容充实，知识准确</p>
+              <div class="options">
+                <label><input type="radio" name="q4" checked>优秀</label>
+                <label><input type="radio" name="q4">良好</label>
+                <label><input type="radio" name="q4">合格</label>
+                <label><input type="radio" name="q4">不合格</label>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button class="btn">保存</button>
+              <button class="btn primary" id="formSubmit">提交</button>
+            </div>
+          </div>
+        </div>
+        <div class="assistant">
+          <div class="assistant-head">评教助手 <span>8.0</span></div>
+          <div class="assistant-status" id="evalStatus">正在评教 · 第 3 / 11 位</div>
+          <div class="assistant-progress"><i id="evalBar" style="width:42%"></i></div>
+          <div class="assistant-meta"><span id="evalPct">42%</span><span>自动选优/良 · 跳过已评</span></div>
+          <button class="btn small" id="assistantStop">停止</button>
+        </div>
+      </div>
+
+      <!-- 完成页 -->
+      <div class="page" data-page="done">
+        <div class="done-wrap">
+          <div class="done-icon">✓</div>
+          <h2>评教完成</h2>
+          <p data-done-text>11 门课程已提交</p>
+          <button class="btn" id="backHome">返回首页</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="taskbar">
+      <div class="task-head">
+        <b>后台任务</b>
+        <span id="taskSummary">1 个运行中</span>
+        <span style="margin-left:auto;font-size:10.5px;">切换账号不会中断任务</span>
+      </div>
+      <div class="task-list" id="taskList"></div>
+    </div>
+  </main>
+  <div class="toasts" id="toasts"></div>
+</div>
+
+<div class="modal-backdrop" id="modal">
+  <div class="modal">
+    <h3 id="modalTitle">提示</h3>
+    <div id="modalBody"></div>
+    <div class="modal-actions">
+      <button class="btn" id="modalCancel">取消</button>
+      <button class="btn primary" id="modalOk">继续</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  const MAX_SESSIONS = 5;
+  const accounts = [
+    { id: 1, name: '张传山', user: '24999186', state: 'online', task: null, progress: 0, page: 'home', courses: 8, pending: 0 },
+    { id: 2, name: 'ZQ', user: '24999071', state: 'offline', task: null, progress: 0, page: 'login', courses: 9, pending: 0 },
+    { id: 3, name: '24176013', user: '24176013', state: 'running', task: '评教', progress: 42, page: 'eval', courses: 11, pending: 11 },
+  ];
+  const timers = {};
+  let activeId = 3;
+
+  const el = (id) => document.getElementById(id);
+  const get = (id) => accounts.find((a) => a.id === id);
+  const active = () => get(activeId);
+  const initial = (name) => /^\d/.test(name) ? name.slice(-2) : name.slice(0, 1);
+  const shortTask = (name) => name === '导出课表' ? '导出' : name;
+
+  function toast(message) {
+    const node = document.createElement('div');
+    node.className = 'toast';
+    node.textContent = message;
+    el('toasts').appendChild(node);
+    setTimeout(() => node.remove(), 2800);
+  }
+
+  function statusClass(a) {
+    if (a.state === 'running') return 'running';
+    if (a.state === 'logging') return 'logging';
+    if (a.state === 'online') return 'online';
+    return 'offline';
+  }
+
+  function statusText(a) {
+    if (a.state === 'running') return shortTask(a.task) + ' ' + a.progress + '%';
+    if (a.state === 'logging') return '登录中';
+    if (a.state === 'online') return '已登录';
+    return '未登录';
+  }
+
+  function statusHtml(a) {
+    if (a.state === 'running') return '<span class="spinner"></span>' + statusText(a);
+    return statusText(a);
+  }
+
+  function pageUrl(a) {
+    const base = 'http://192.168.186.200/jwglxt';
+    if (a.page === 'login') return base + '/xtgl/login_slogin.html';
+    if (a.page === 'eval') return base + '/xspjgl/xspj_cxXspjIndex.html?doType=details&gnmkdm=N401605&layout=default';
+    return base + '/xtgl/index_initMenu.html';
+  }
+
+  function openCount() {
+    return accounts.filter((a) => a.state !== 'offline').length;
+  }
+
+  function render() {
+    const a = active();
+
+    document.querySelectorAll('#accounts .account').forEach((row) => {
+      const item = get(Number(row.dataset.id));
+      row.classList.toggle('active', item.id === a.id);
+      const status = row.querySelector('.status');
+      status.className = 'status ' + statusClass(item);
+      status.innerHTML = statusHtml(item);
+    });
+
+    el('sessionCount').textContent = openCount() + ' / ' + MAX_SESSIONS;
+    el('currentName').textContent = a.name;
+    el('currentUser').textContent = a.user;
+    el('currentAvatar').textContent = initial(a.name);
+    const chip = el('currentStatus');
+    chip.className = 'chip ' + statusClass(a);
+    chip.textContent = statusText(a);
+
+    const loginBtn = el('loginBtn');
+    loginBtn.classList.toggle('online', a.state === 'online');
+    if (a.state === 'offline') {
+      loginBtn.textContent = '打开并登录';
+      loginBtn.disabled = false;
+    } else if (a.state === 'logging') {
+      loginBtn.textContent = '正在登录…';
+      loginBtn.disabled = true;
+    } else {
+      loginBtn.textContent = '已登录 · 会话保留';
+      loginBtn.disabled = true;
+    }
+
+    const offlineCount = accounts.filter((item) => item.state === 'offline').length;
+    const loginAllBtn = el('loginAll');
+    loginAllBtn.textContent = offlineCount ? '全部登录' : '全部已登录';
+    loginAllBtn.disabled = offlineCount === 0;
+    loginAllBtn.style.opacity = offlineCount ? '1' : '.45';
+
+    const offline = a.state === 'offline';
+    el('exportBtn').disabled = offline;
+    el('evalBtn').disabled = offline;
+
+    el('urlInput').value = pageUrl(a);
+    document.querySelectorAll('.page').forEach((page) => {
+      page.classList.toggle('active', page.dataset.page === a.page);
+    });
+
+    document.querySelectorAll('[data-home-name]').forEach((node) => { node.textContent = a.name; });
+    document.querySelectorAll('[data-home-courses]').forEach((node) => { node.textContent = a.courses; });
+    document.querySelectorAll('[data-home-pending]').forEach((node) => { node.textContent = a.pending; });
+    document.querySelectorAll('[data-login-user]').forEach((node) => { node.value = a.user; });
+    document.querySelectorAll('[data-eval-account]').forEach((node) => { node.textContent = a.name; });
+
+    const evalRunning = a.task === '评教';
+    const pct = evalRunning ? a.progress : 0;
+    el('evalBar').style.width = pct + '%';
+    el('evalPct').textContent = pct + '%';
+    el('evalStatus').textContent = evalRunning
+      ? '正在评教 · 第 ' + Math.max(1, Math.ceil(pct / 100 * 11)) + ' / 11 位'
+      : '已停止';
+    const evalChip = el('evalChip');
+    evalChip.className = 'chip ' + (evalRunning ? 'running' : 'offline');
+    evalChip.textContent = evalRunning ? '评教运行中 ' + pct + '%' : '已停止';
+
+    renderTasks();
+  }
+
+  function renderTasks() {
+    const tasks = accounts.filter((a) => a.task);
+    el('taskSummary').textContent = tasks.length ? tasks.length + ' 个运行中' : '暂无任务';
+    const list = el('taskList');
+    if (!tasks.length) {
+      list.innerHTML = '<div class="task-empty">暂无后台任务。切换账号不会中断已登录会话。</div>';
+      return;
+    }
+    list.innerHTML = tasks.map((a) => {
+      const green = a.task === '导出课表';
+      return '<div class="task-row" data-task-account="' + a.id + '">' +
+        '<span class="task-dot" style="background:' + (green ? '#16a34a' : '#c2410c') + '"></span>' +
+        '<span class="task-name"><b>' + a.name + '</b> · ' + a.task + '</span>' +
+        '<span class="progress ' + (green ? 'green' : '') + '"><i style="width:' + a.progress + '%"></i></span>' +
+        '<span class="task-pct">' + a.progress + '%</span>' +
+        '<button class="task-stop" data-stop="' + a.id + '">停止</button>' +
+        '</div>';
+    }).join('');
+  }
+
+  function selectAccount(id) {
+    activeId = id;
+    const a = active();
+    if (a.state === 'offline') a.page = 'login';
+    render();
+  }
+
+  function startTask(id, name) {
+    const a = get(id);
+    if (a.state === 'offline') {
+      toast('请先登录该账号');
+      return;
+    }
+    if (a.task) {
+      toast('该账号正在运行「' + a.task + '」');
+      return;
+    }
+    a.task = name;
+    a.progress = 0;
+    a.state = 'running';
+    a.page = name === '评教' ? 'eval' : 'home';
+    render();
+    timers[id] = setInterval(() => {
+      a.progress = Math.min(100, a.progress + 2);
+      if (a.progress >= 100) {
+        finishTask(id);
+        return;
+      }
+      render();
+    }, name === '评教' ? 500 : 260);
+  }
+
+  function resumeTask(id) {
+    const a = get(id);
+    if (!a.task) return;
+    timers[id] = setInterval(() => {
+      a.progress = Math.min(100, a.progress + 1);
+      if (a.progress >= 100) {
+        finishTask(id);
+        return;
+      }
+      render();
+    }, 700);
+  }
+
+  function finishTask(id) {
+    const a = get(id);
+    const name = a.task;
+    clearInterval(timers[id]);
+    delete timers[id];
+    a.task = null;
+    a.progress = 0;
+    a.state = 'online';
+    a.page = name === '评教' ? 'done' : 'home';
+    toast(a.name + ' · ' + name + '完成');
+    render();
+  }
+
+  function stopTask(id) {
+    const a = get(id);
+    if (!a.task) return;
+    const name = a.task;
+    clearInterval(timers[id]);
+    delete timers[id];
+    a.task = null;
+    a.progress = 0;
+    a.state = 'online';
+    toast(a.name + ' · ' + name + '已停止');
+    render();
+  }
+
+  function openModal(title, bodyHtml, options) {
+    el('modalTitle').textContent = title;
+    el('modalBody').innerHTML = bodyHtml;
+    const ok = el('modalOk');
+    const cancel = el('modalCancel');
+    ok.textContent = (options && options.okLabel) || '继续';
+    cancel.style.display = options && options.hideCancel ? 'none' : '';
+    ok.onclick = () => {
+      el('modal').classList.remove('show');
+      if (options && options.onOk) options.onOk();
+    };
+    cancel.onclick = () => el('modal').classList.remove('show');
+    el('modal').classList.add('show');
+  }
+
+  function login(id) {
+    const a = get(id);
+    if (a.state !== 'offline') {
+      toast(a.name + ' 已登录，会话已保留');
+      return;
+    }
+    a.state = 'logging';
+    render();
+    setTimeout(() => {
+      a.state = 'online';
+      a.page = 'home';
+      render();
+      toast(a.name + ' 登录成功，独立会话已建立');
+    }, 900);
+  }
+
+  function loginActive() {
+    const a = active();
+    if (a.state === 'offline') login(a.id);
+    else if (a.state === 'online') toast('该账号已登录，切换不会重新登录');
+  }
+
+  function loginAll() {
+    const offline = accounts.filter((a) => a.state === 'offline');
+    if (!offline.length) {
+      toast('所有账号都已登录');
+      return;
+    }
+    openModal(
+      '全部登录',
+      '<p>将使用已保存的密码依次登录 <b>' + offline.length + '</b> 个账号，每个账号会建立独立会话。</p><p style="color:#9a3412;">演示环境不会发起真实登录。</p>',
+      {
+        onOk: () => {
+          toast('正在依次登录 ' + offline.length + ' 个账号…');
+          offline.forEach((a, index) => {
+            setTimeout(() => {
+              if (a.state !== 'offline') return;
+              a.state = 'logging';
+              render();
+              setTimeout(() => {
+                a.state = 'online';
+                a.page = 'home';
+                render();
+              }, 600);
+            }, index * 900);
+          });
+        }
+      }
+    );
+  }
+
+  function exportActive() {
+    const a = active();
+    if (a.state === 'offline') {
+      toast('请先登录该账号');
+      return;
+    }
+    startTask(a.id, '导出课表');
+    toast(a.name + ' · 正在后台导出课表');
+  }
+
+  function evalActive() {
+    const a = active();
+    if (a.state === 'offline') {
+      toast('请先登录该账号');
+      return;
+    }
+    if (a.task) {
+      toast('该账号正在运行「' + a.task + '」');
+      return;
+    }
+    openModal(
+      '启动评教助手？',
+      '<p>将为 <b>' + a.name + '</b> 打开学生评教并注入「评教助手」。</p>' +
+      '<p style="color:#9a3412;">脚本会把各项指标选为「优 / 良」并逐位提交，正式版会真实保存评教结果。</p>' +
+      '<p style="color:#6b7280;">当前为演示环境，不会提交真实数据。</p>',
+      { okLabel: '开始评教', onOk: () => startTask(a.id, '评教') }
+    );
+  }
+
+  function batchEval() {
+    const targets = accounts.filter((a) => a.state === 'online' && !a.task);
+    if (!targets.length) {
+      toast('没有空闲的已登录账号');
+      return;
+    }
+    openModal(
+      '批量评教',
+      '<p>将为 <b>' + targets.length + '</b> 个空闲的已登录账号同时启动评教：</p>' +
+      '<p>' + targets.map((a) => a.name).join('、') + '</p>' +
+      '<p style="color:#9a3412;">正式版会真实提交每位教师的评教结果，请确认这些账号都已完成核对。</p>' +
+      '<p style="color:#6b7280;">当前为演示环境，不会提交真实数据。</p>',
+      {
+        okLabel: '同时开始',
+        onOk: () => {
+          targets.forEach((a, index) => {
+            setTimeout(() => startTask(a.id, '评教'), index * 350);
+          });
+          toast('已启动 ' + targets.length + ' 个评教任务');
+        }
+      }
+    );
+  }
+
+  function closeActiveSession() {
+    const a = active();
+    if (a.state === 'offline') {
+      toast('该账号没有打开的会话');
+      return;
+    }
+    const doClose = () => {
+      if (a.task) stopTask(a.id);
+      a.state = 'offline';
+      a.page = 'login';
+      a.progress = 0;
+      toast(a.name + ' 会话已关闭，Cookie 已清除');
+      render();
+    };
+    if (a.task) {
+      openModal(
+        '关闭会话？',
+        '<p><b>' + a.name + '</b> 正在运行「' + a.task + '」。关闭会话会同时停止该任务。</p>',
+        { okLabel: '关闭并停止', onOk: doClose }
+      );
+    } else {
+      doClose();
+    }
+  }
+
+  function showDesign() {
+    openModal(
+      '多开模式 · 设计说明',
+      '<ul class="notes">' +
+      '<li><b>独立会话：</b>每个账号使用独立的 Cookie / LocalStorage，互不串号。</li>' +
+      '<li><b>切换不重登：</b>点击左侧账号只是切换显示，已登录会话和页面状态保留。</li>' +
+      '<li><b>后台继续：</b>导出课表、评教在后台运行，切走不会中断。</li>' +
+      '<li><b>同时任务：</b>不同账号可以同时跑任务，底部任务栏统一查看和停止。</li>' +
+      '<li><b>内存代价：</b>每个会话约 150–250MB，建议同时不超过 5 个。</li>' +
+      '<li><b>单视图切换：</b>当前方案同一时间只显示一个账号的浏览器，不分屏。</li>' +
+      '</ul>' +
+      '<p style="margin-top:10px;color:#6b7280;">如果你想要左右分屏同时看两个账号，或希望后台任务更多，告诉我再调整。</p>',
+      { okLabel: '知道了', hideCancel: true }
+    );
+  }
+
+  // 事件绑定
+  document.querySelectorAll('#accounts .account').forEach((row) => {
+    row.addEventListener('click', () => selectAccount(Number(row.dataset.id)));
+  });
+  el('loginBtn').addEventListener('click', loginActive);
+  el('loginAll').addEventListener('click', loginAll);
+  el('browserLogin').addEventListener('click', () => toast('演示：将用系统默认浏览器打开登录页'));
+  el('exportBtn').addEventListener('click', exportActive);
+  el('evalBtn').addEventListener('click', evalActive);
+  el('batchBtn').addEventListener('click', batchEval);
+  el('closeSession').addEventListener('click', closeActiveSession);
+  el('designBtn').addEventListener('click', showDesign);
+  el('addAccount').addEventListener('click', () => toast('演示：打开添加账号对话框'));
+  el('aboutBtn').addEventListener('click', () => toast('教务系统管理器 v1.2.4 · 多开演示'));
+  el('assistantStop').addEventListener('click', () => {
+    const a = active();
+    if (a.task) stopTask(a.id);
+    else toast('当前没有运行中的评教任务');
+  });
+  el('backHome').addEventListener('click', () => {
+    const a = active();
+    a.page = 'home';
+    render();
+  });
+  el('formSubmit').addEventListener('click', () => toast('演示：真实提交由评教助手执行'));
+  document.querySelectorAll('[data-action]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const action = button.dataset.action;
+      if (action === 'copy-user') toast('已复制用户名（演示）');
+      else if (action === 'copy-pass') toast('已复制密码（演示，30 秒后清除剪贴板）');
+      else if (action === 'edit') toast('演示：打开编辑账号对话框');
+      else if (action === 'delete') toast('演示：删除账号需要二次确认');
+    });
+  });
+  el('search').addEventListener('input', (event) => {
+    const keyword = event.target.value.trim().toLowerCase();
+    document.querySelectorAll('#accounts .account').forEach((row) => {
+      const item = get(Number(row.dataset.id));
+      const text = (item.name + ' ' + item.user).toLowerCase();
+      row.style.display = !keyword || text.includes(keyword) ? '' : 'none';
+    });
+  });
+  el('taskList').addEventListener('click', (event) => {
+    const stop = event.target.closest('[data-stop]');
+    if (stop) {
+      event.stopPropagation();
+      stopTask(Number(stop.dataset.stop));
+      return;
+    }
+    const row = event.target.closest('[data-task-account]');
+    if (row) selectAccount(Number(row.dataset.taskAccount));
+  });
+
+  // 初始状态：24176013 已在后台评教
+  render();
+  resumeTask(3);
+  setTimeout(() => toast('演示：24176013 正在后台评教，点左侧账号可切换'), 500);
+})();
+</script>
+</body>
+</html>
