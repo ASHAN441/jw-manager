@@ -28,6 +28,84 @@ class AccountDialogTest(unittest.TestCase):
         finally:
             dialog.close()
 
+    def test_smart_detection_fills_fields(self) -> None:
+        dialog = AccountDialog(None, "添加账号")
+        try:
+            dialog._smart_text.setPlainText(
+                "学号：24176044\n密码：Xy7#kLm9\n姓名：张三"
+            )
+            dialog._detect()
+            self.assertEqual(dialog._username.text(), "24176044")
+            self.assertEqual(dialog._password.text(), "Xy7#kLm9")
+            self.assertEqual(dialog._nickname.text(), "张三")
+            self.assertTrue(dialog._ok_button.isEnabled())
+        finally:
+            dialog.close()
+
+    def test_weak_password_disables_ok(self) -> None:
+        dialog = AccountDialog(None, "添加账号")
+        try:
+            dialog._username.setText("24176044")
+            dialog._password.setText("abc12345")
+            dialog._validate()
+            self.assertFalse(dialog._ok_button.isEnabled())
+            self.assertEqual(
+                dialog._check_labels["upper"].styleSheet(), dialog._CHECK_BAD
+            )
+            self.assertIn("缺少", dialog._pwd_hint.text())
+        finally:
+            dialog.close()
+
+    def test_invalid_student_id_disables_ok(self) -> None:
+        dialog = AccountDialog(None, "添加账号")
+        try:
+            dialog._username.setText("2417604")
+            dialog._password.setText("Abc@1234")
+            dialog._validate()
+            self.assertFalse(dialog._ok_button.isEnabled())
+            self.assertIn("8 位", dialog._id_hint.text())
+        finally:
+            dialog.close()
+
+    def test_blank_nickname_uses_username(self) -> None:
+        dialog = AccountDialog(
+            None,
+            "添加账号",
+            initial={
+                "username": "24176044",
+                "password": "Abc@1234",
+                "nickname": "",
+                "notes": "",
+            },
+        )
+        try:
+            dialog._validate()
+            self.assertTrue(dialog._ok_button.isEnabled())
+            dialog._accept()
+            self.assertIsNotNone(dialog.result)
+            self.assertEqual(dialog.result["nickname"], "24176044")
+            self.assertEqual(dialog.result["username"], "24176044")
+        finally:
+            dialog.close()
+
+    def test_unchanged_weak_password_allowed(self) -> None:
+        dialog = AccountDialog(
+            None,
+            "编辑账号",
+            initial={
+                "username": "24176044",
+                "password": "old12345",
+                "nickname": "旧账号",
+                "notes": "",
+            },
+        )
+        try:
+            dialog._validate()
+            self.assertTrue(dialog._ok_button.isEnabled())
+            self.assertIn("原密码未修改", dialog._pwd_hint.text())
+        finally:
+            dialog.close()
+
 
 if __name__ == "__main__":
     unittest.main()

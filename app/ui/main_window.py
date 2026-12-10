@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import csv
+import html
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QCloseEvent, QDesktopServices
+from PySide6.QtCore import QRegularExpression, QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QCloseEvent, QDesktopServices, QRegularExpressionValidator
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -17,6 +18,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QFrame,
     QGridLayout,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -24,6 +26,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -35,6 +38,13 @@ from PySide6.QtWidgets import (
 )
 
 from ..meta import APP_NAME, APP_VERSION, DEVELOPER, EMAIL
+from ..recognition import (
+    MIN_PASSWORD_LENGTH,
+    detect_account_info,
+    is_valid_password,
+    password_checks,
+    valid_student_id,
+)
 from ..security import EncryptionError
 from ..session import (
     STATE_LOGGING,
@@ -50,7 +60,20 @@ MAX_SESSIONS = 5
 
 
 class AccountDialog(QDialog):
-    """用于新增或编辑账号的模态对话框。"""
+    """用于新增或编辑账号的模态对话框，支持粘贴文字智能识别。"""
+
+    _CHECK_IDLE = (
+        "font-size:9px;padding:2px 6px;border-radius:9px;"
+        "background:#f3f4f6;color:#9ca3af;"
+    )
+    _CHECK_OK = (
+        "font-size:9px;padding:2px 6px;border-radius:9px;"
+        "background:#dcfce7;color:#15803d;"
+    )
+    _CHECK_BAD = (
+        "font-size:9px;padding:2px 6px;border-radius:9px;"
+        "background:#fee2e2;color:#b91c1c;"
+    )
 
     def __init__(self, parent, title: str, initial: dict | None = None) -> None:
         super().__init__(parent)
@@ -59,8 +82,13 @@ class AccountDialog(QDialog):
         self.result: dict | None = None
 
         initial = initial or {}
+        self._initial_password = initial.get("password", "")
+
         self._nickname = QLineEdit(initial.get("nickname", ""))
         self._username = QLineEdit(initial.get("username", ""))
+        self._username.setValidator(
+            QRegularExpressionValidator(QRegularExpression(r"\d{0,8}"), self)
+        )
         self._password = QLineEdit(initial.get("password", ""))
         # 密码明文显示，方便添加/编辑时核对实际输入
         self._password.setEchoMode(QLineEdit.EchoMode.Normal)
@@ -68,31 +96,331 @@ class AccountDialog(QDialog):
         self._password.setCursorPosition(0)
         self._notes = QLineEdit(initial.get("notes", ""))
 
+        self._detect_timer = QTimer(self)
+        self._detect_timer.setSingleShot(True)
+        self._detect_timer.setInterval(250)
+        self._detect_timer.timeout.connect(self._detect)
+
+        self._smart_text = QPlainTextEdit()
+        self._smart_text.setPlaceholderText(
+            "例如：学号：24176044  密码：Abc@1234  姓名：张三"
+        )
+        self._smart_text.setFixedHeight(72)
+        self._smart_text.textChanged.connect(self._schedule_detect)
+
+        self._smart_preview = QLabel("粘贴后自动识别；蓝色=学号，黄色=密码，绿色=昵称")
+        self._smart_preview.setTextFormat(Qt.TextFormat.RichText)
+        self._smart_preview.setWordWrap(True)
+        self._smart_preview.setMinimumHeight(44)
+        self._smart_preview.setMaximumHeight(64)
+        self._smart_preview.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        self._smart_preview.setStyleSheet(
+            "background:#ffffff;border:1px dashed #d7dce3;border-radius:6px;"
+            "padding:6px;font-size:10px;color:#6b7280;"
+        )
+
+        smart_box = QGroupBox("智能识别")
+        smart_box.setStyleSheet(
+            "QGroupBox { border:1px solid #e6e8eb; border-radius:8px; "
+            "margin-top:8px; padding-top:8px; background:#f8fafc; "
+            "font-size:10.5px; }"
+            "QGroupBox::title { subcontrol-origin:margin; left:10px; "
+            "padding:0 4px; color:#4b5563; }"
+        )
+        smart_layout = QVBoxLayout(smart_box)
+        smart_layout.setContentsMargins(10, 8, 10, 9)
+        smart_layout.setSpacing(5)
+
+        smart_hint = QLabel(
+            "粘贴一段账号信息，自动识别 8 位学号、密码和可选昵称。"
+        )
+        smart_hint.setStyleSheet("color:#6b7280;font-size:9.5px;")
+        smart_layout.addWidget(smart_hint)
+        smart_layout.addWidget(self._smart_text)
+
+        smart_row = QHBoxLayout()
+        smart_row.setSpacing(6)
+        detect_button = QPushButton("识别")
+        detect_button.setObjectName("primary")
+        detect_button.setFixedHeight(26)
+        detect_button.clicked.connect(self._detect)
+        clear_button = QPushButton("清空")
+        clear_button.setFixedHeight(26)
+        clear_button.clicked.connect(self._clear_smart)
+        smart_row.addWidget(detect_button)
+        smart_row.addWidget(clear_button)
+        smart_row.addStretch(1)
+        smart_hint2 = QLabel("识别后可手动修改")
+        smart_hint2.setStyleSheet("color:#9ca3af;font-size:9.5px;")
+        smart_row.addWidget(smart_hint2)
+        smart_layout.addLayout(smart_row)
+        smart_layout.addWidget(self._smart_preview)
+
+        self._id_hint = self._make_hint()
+        self._pwd_hint = self._make_hint()
+        self._nick_hint = self._make_hint()
+
+        self._check_labels: dict[str, QLabel] = {}
+        self._check_texts: dict[str, str] = {}
+        checks_row = QHBoxLayout()
+        checks_row.setContentsMargins(0, 0, 0, 0)
+        checks_row.setSpacing(4)
+        for key, text in (
+            ("upper", "大写"),
+            ("lower", "小写"),
+            ("digit", "数字"),
+            ("special", "特殊"),
+            ("length", f"≥{MIN_PASSWORD_LENGTH}位"),
+        ):
+            label = QLabel(text)
+            label.setStyleSheet(self._CHECK_IDLE)
+            checks_row.addWidget(label)
+            self._check_labels[key] = label
+            self._check_texts[key] = text
+        checks_row.addStretch(1)
+        checks_widget = QWidget()
+        checks_widget.setLayout(checks_row)
+
+        id_block = self._field_block(self._username, self._id_hint)
+        pwd_block = self._field_block(
+            self._password, checks_widget, self._pwd_hint
+        )
+        nick_block = self._field_block(self._nickname, self._nick_hint)
+
         form = QFormLayout()
-        form.addRow("昵称", self._nickname)
-        form.addRow("用户名", self._username)
-        form.addRow("密码", self._password)
-        form.addRow("备注", self._notes)
+        form.setLabelAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+        )
+        form.setFormAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+        )
+        form.setHorizontalSpacing(12)
+        form.setVerticalSpacing(8)
+        form.addRow("学号", id_block)
+        form.addRow("密码", pwd_block)
+        form.addRow("昵称（可选）", nick_block)
+        form.addRow("备注（可选）", self._notes)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
+        self._ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        self._ok_button.setText("保存")
+        self._ok_button.setDefault(True)
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setSpacing(8)
+        layout.addWidget(smart_box)
         layout.addLayout(form)
         layout.addWidget(buttons)
 
-        self._nickname.setFocus()
+        self._username.textChanged.connect(self._validate)
+        self._password.textChanged.connect(self._validate)
+        self._nickname.textChanged.connect(self._validate)
 
-    def _accept(self) -> None:
-        nickname = self._nickname.text().strip()
+        self.setMinimumWidth(560)
+        self.resize(560, 630)
+        self._validate()
+        self._smart_text.setFocus()
+
+    @staticmethod
+    def _make_hint() -> QLabel:
+        label = QLabel("")
+        label.setWordWrap(True)
+        label.setStyleSheet("font-size:9.5px;color:#6b7280;")
+        return label
+
+    @staticmethod
+    def _field_block(*widgets: QWidget) -> QWidget:
+        block = QWidget()
+        layout = QVBoxLayout(block)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        for widget in widgets:
+            layout.addWidget(widget)
+        return block
+
+    @staticmethod
+    def _set_hint(label: QLabel, text: str, kind: str = "muted") -> None:
+        colors = {
+            "muted": "#6b7280",
+            "good": "#15803d",
+            "bad": "#dc2626",
+            "warn": "#b45309",
+        }
+        label.setText(text)
+        label.setStyleSheet(f"font-size:9.5px;color:{colors.get(kind, colors['muted'])};")
+
+    def _schedule_detect(self) -> None:
+        self._detect_timer.start()
+
+    def _detect(self) -> None:
+        text = self._smart_text.toPlainText()
+        if not text.strip():
+            self._smart_preview.setText(
+                "粘贴后自动识别；蓝色=学号，黄色=密码，绿色=昵称"
+            )
+            return
+        info = detect_account_info(text)
+        self._username.setText(info.student_id)
+        self._password.setText(info.password)
+        self._nickname.setText(info.nickname)
+        self._render_preview(text, info)
+        self._validate()
+
+    def _render_preview(self, text: str, info) -> None:
+        clipped = text[:400]
+        ranges: list[dict] = []
+        for value, start, kind in (
+            (info.student_id, info.id_start, "id"),
+            (info.password, info.password_start, "pwd"),
+            (info.nickname, info.nickname_start, "name"),
+        ):
+            if value and 0 <= start < len(clipped):
+                ranges.append(
+                    {"start": start, "end": start + len(value), "kind": kind}
+                )
+        ranges.sort(key=lambda item: item["start"])
+        styles = {
+            "id": "background:#dbeafe;color:#1d4ed8;border-radius:3px;",
+            "pwd": "background:#fef3c7;color:#92400e;border-radius:3px;",
+            "name": "background:#dcfce7;color:#15803d;border-radius:3px;",
+        }
+        parts: list[str] = []
+        last = 0
+        for item in ranges:
+            if item["start"] < last or item["end"] > len(clipped):
+                continue
+            segment = html.escape(clipped[last : item["start"]]).replace("\n", "<br>")
+            marked = html.escape(
+                clipped[item["start"] : item["end"]]
+            ).replace("\n", "<br>")
+            parts.append(segment)
+            parts.append(
+                f'<span style="{styles[item["kind"]]}">{marked}</span>'
+            )
+            last = item["end"]
+        parts.append(html.escape(clipped[last:]).replace("\n", "<br>"))
+        if len(text) > 400:
+            parts.append("…")
+        self._smart_preview.setText("".join(parts))
+
+    def _clear_smart(self) -> None:
+        self._detect_timer.stop()
+        self._smart_text.blockSignals(True)
+        self._smart_text.clear()
+        self._smart_text.blockSignals(False)
+        self._smart_preview.setText(
+            "粘贴后自动识别；蓝色=学号，黄色=密码，绿色=昵称"
+        )
+        self._username.clear()
+        self._password.clear()
+        self._nickname.clear()
+        self._notes.clear()
+        self._validate()
+        self._smart_text.setFocus()
+
+    def _validate(self) -> None:
         username = self._username.text().strip()
         password = self._password.text()
-        if not nickname or not username or not password:
-            QMessageBox.warning(self, "提示", "昵称、用户名和密码不能为空")
+        id_ok = valid_student_id(username)
+        checks = password_checks(password)
+        pwd_ok = all(checks.values())
+        unchanged = bool(self._initial_password) and password == self._initial_password
+        acceptable = pwd_ok or unchanged
+        self._ok_button.setEnabled(id_ok and acceptable)
+
+        if not username:
+            self._set_hint(self._id_hint, "需要填写 8 位纯数字学号")
+        elif not id_ok:
+            self._set_hint(self._id_hint, "学号必须是 8 位纯数字", "bad")
+        else:
+            self._set_hint(self._id_hint, "✓ 8 位学号", "good")
+
+        for key, label in self._check_labels.items():
+            base = self._check_texts[key]
+            if not password:
+                label.setText(base)
+                label.setStyleSheet(self._CHECK_IDLE)
+            elif checks[key]:
+                label.setText("✓ " + base)
+                label.setStyleSheet(self._CHECK_OK)
+            else:
+                label.setText("✗ " + base)
+                label.setStyleSheet(self._CHECK_BAD)
+
+        missing = []
+        if not checks["upper"]:
+            missing.append("大写")
+        if not checks["lower"]:
+            missing.append("小写")
+        if not checks["digit"]:
+            missing.append("数字")
+        if not checks["special"]:
+            missing.append("特殊")
+        if not checks["length"]:
+            missing.append(f"≥{MIN_PASSWORD_LENGTH}位")
+
+        if not password:
+            self._set_hint(
+                self._pwd_hint,
+                f"至少 {MIN_PASSWORD_LENGTH} 位，包含大写、小写、数字和英文特殊字符",
+            )
+        elif pwd_ok:
+            self._set_hint(self._pwd_hint, "✓ 密码符合要求", "good")
+        elif unchanged:
+            self._set_hint(
+                self._pwd_hint, "原密码未修改，仍按原密码保存", "warn"
+            )
+        else:
+            self._set_hint(
+                self._pwd_hint, "缺少：" + "、".join(missing), "bad"
+            )
+
+        nickname = self._nickname.text().strip()
+        if nickname:
+            self._set_hint(self._nick_hint, f"昵称：{nickname}")
+        elif id_ok:
+            self._set_hint(
+                self._nick_hint,
+                f"未填写昵称，保存时将使用学号 {username} 作为昵称",
+            )
+        else:
+            self._set_hint(
+                self._nick_hint, "未填写昵称时，保存将使用学号作为昵称"
+            )
+
+        if not id_ok:
+            self._ok_button.setToolTip("请先填写 8 位纯数字学号")
+        elif not acceptable:
+            self._ok_button.setToolTip(
+                f"密码至少 {MIN_PASSWORD_LENGTH} 位，并包含大写、小写、数字和英文特殊字符"
+            )
+        else:
+            self._ok_button.setToolTip("")
+
+    def _accept(self) -> None:
+        username = self._username.text().strip()
+        password = self._password.text()
+        if not valid_student_id(username):
+            QMessageBox.warning(self, "提示", "学号必须是 8 位纯数字")
             return
+        unchanged = bool(self._initial_password) and password == self._initial_password
+        if not is_valid_password(password) and not unchanged:
+            QMessageBox.warning(
+                self,
+                "提示",
+                f"密码至少 {MIN_PASSWORD_LENGTH} 位，并同时包含大写字母、"
+                "小写字母、数字和英文特殊字符",
+            )
+            return
+        nickname = self._nickname.text().strip() or username
         self.result = {
             "nickname": nickname,
             "username": username,
