@@ -1,61 +1,52 @@
-"""教务系统管理器的主窗口（PySide6 + QtWebEngine）。"""
+"""教务系统管理器的主窗口（PySide6 + QtWebEngine，多账号独立会话）。"""
 
 from __future__ import annotations
 
 import csv
-import json
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QCloseEvent, QColor, QDesktopServices
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
+    QProgressBar,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QSplitter,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
-from PySide6.QtWebEngineCore import (
-    QWebEngineDownloadRequest,
-    QWebEnginePage,
-    QWebEngineScript,
-)
-from PySide6.QtWebEngineWidgets import QWebEngineView
 
-from ..eval import (
-    build_injection_script,
-    diagnostics_dir,
-    eval_diagnostics_script,
-    page_probe_script,
-    write_eval_diagnostics,
-)
 from ..meta import APP_NAME, APP_VERSION, DEVELOPER, EMAIL
 from ..security import EncryptionError
-from ..storage import AccountStore
-from ..web import (
-    DEFAULT_LOGIN_URL,
-    SYSTEM_URLS,
-    evaluation_url,
-    external_login_url,
-    is_login_page_url,
-    timetable_url,
+from ..session import (
+    STATE_LOGGING,
+    STATE_OFFLINE,
+    STATE_ONLINE,
+    AccountSession,
+    account_initial,
 )
+from ..storage import AccountStore
+from ..web import DEFAULT_LOGIN_URL, SYSTEM_URLS, external_login_url
 
-EVAL_POLL_INTERVAL_MS = 700
-EVAL_POLL_MAX_ATTEMPTS = 15
+MAX_SESSIONS = 5
 
 
 class AccountDialog(QDialog):
@@ -111,97 +102,199 @@ class AccountDialog(QDialog):
         self.accept()
 
 
-class LoginPage(QWebEnginePage):
-    """拦截弹窗与新建窗口，交给主窗口处理。"""
+class AccountRow(QWidget):
+    """账号列表中的一行：头像、昵称、用户名、会话状态。"""
 
-    alert_received = Signal(str)
-    popup_requested = Signal(object)
+    def __init__(self, nickname: str, username: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("accountRow")
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setFixedHeight(50)
 
-    def javaScriptAlert(self, security_origin: QUrl, msg: str) -> None:
-        self.alert_received.emit(msg)
+        self._active = False
+        self._avatar_text = account_initial(nickname)
 
-    def createWindow(self, _window_type) -> QWebEnginePage:
-        view = QWebEngineView()
-        view.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        popup_page = QWebEnginePage(self.profile(), view)
-        view.setPage(popup_page)
-        self.popup_requested.emit(view)
-        return popup_page
+        self._avatar = QLabel(self._avatar_text)
+        self._avatar.setFixedSize(30, 30)
+        self._avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self._name = QLabel(nickname)
+        self._name.setStyleSheet("font-size:12px;font-weight:600;color:#1f2329;")
+        self._name.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+        self._user = QLabel(username)
+        self._user.setStyleSheet("font-size:10px;color:#6b7280;")
+        self._user.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+
+        meta = QVBoxLayout()
+        meta.setContentsMargins(0, 0, 0, 0)
+        meta.setSpacing(1)
+        meta.addWidget(self._name)
+        meta.addWidget(self._user)
+
+        self._status = QLabel("未登录")
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(7, 5, 7, 5)
+        layout.setSpacing(8)
+        layout.addWidget(self._avatar)
+        layout.addLayout(meta, 1)
+        layout.addWidget(self._status)
+
+        self.set_active(False)
+        self.set_status("未登录", "offline")
+
+    def set_identity(self, nickname: str, username: str) -> None:
+        self._name.setText(nickname)
+        self._user.setText(username)
+        self._avatar_text = account_initial(nickname)
+        self._avatar.setText(self._avatar_text)
+
+    def set_active(self, active: bool) -> None:
+        self._active = active
+        if active:
+            self.setStyleSheet(
+                "QWidget#accountRow { background:#eef4ff; border:1px solid #c7d8ff; "
+                "border-radius:8px; }"
+            )
+            self._avatar.setStyleSheet(
+                "background:#2563eb;color:#ffffff;border-radius:15px;"
+                "font-size:10px;font-weight:600;"
+            )
+        else:
+            self.setStyleSheet(
+                "QWidget#accountRow { background:transparent; border:1px solid transparent; "
+                "border-radius:8px; }"
+            )
+            self._avatar.setStyleSheet(
+                "background:#e0ebff;color:#1d4ed8;border-radius:15px;"
+                "font-size:10px;font-weight:600;"
+            )
+
+    def set_status(self, text: str, kind: str) -> None:
+        colors = {
+            "online": ("#15803d", "#e9f7ef"),
+            "offline": ("#6b7280", "#f3f4f6"),
+            "logging": ("#1d4ed8", "#e0ebff"),
+            "running": ("#c2410c", "#fff1e8"),
+        }
+        fg, bg = colors.get(kind, colors["offline"])
+        self._status.setText(text)
+        self._status.setStyleSheet(
+            f"color:{fg};background:{bg};border-radius:9px;padding:2px 7px;"
+            "font-size:9.5px;"
+        )
 
 
 class MainWindow(QMainWindow):
     def __init__(self, store: AccountStore) -> None:
         super().__init__()
         self._store = store
-        self._login_in_progress = False
-        self._pending_login: tuple[str, str] | None = None
-        self._export_state: str | None = None
-        self._export_popup: QWebEngineView | None = None
-        self._eval_state: str | None = None
-        self._eval_attempts = 0
-        self._eval_after_login = False
-        self._popups: list[QWebEngineView] = []
-
-        self._login_timeout = QTimer(self)
-        self._login_timeout.setSingleShot(True)
-        self._login_timeout.timeout.connect(self._on_login_timeout)
-
-        self._login_poll = QTimer(self)
-        self._login_poll.setInterval(500)
-        self._login_poll.timeout.connect(self._poll_login_result)
+        self._sessions: dict[int, AccountSession] = {}
+        self._rows: dict[int, AccountRow] = {}
+        self._active_account_id: int | None = None
+        self._batch_login_queue: list[int] = []
+        self._batch_login_active = False
+        self._batch_login_current_id: int | None = None
+        self._batch_login_results: list[tuple[str, bool, str]] = []
+        self._batch_eval_active = False
+        self._task_detail_labels: dict[int, QLabel] = {}
 
         self._clipboard_timer = QTimer(self)
         self._clipboard_timer.setSingleShot(True)
         self._clipboard_timer.timeout.connect(self._clear_clipboard)
 
-        self._eval_timer = QTimer(self)
-        self._eval_timer.setInterval(EVAL_POLL_INTERVAL_MS)
-        self._eval_timer.timeout.connect(self._poll_eval_page)
-
-        self._eval_guard = QTimer(self)
-        self._eval_guard.setSingleShot(True)
-        self._eval_guard.timeout.connect(self._reset_eval_guard)
-
         self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
-        self.resize(1120, 720)
+        self.resize(1180, 720)
         self._build_ui()
+        self._build_toast()
         self._refresh_accounts()
-        self._webview.load(QUrl(self._load_url()))
 
+        active_id = self._store.get_active_account_id()
+        accounts = self._store.list_accounts()
+        if active_id is None and accounts:
+            active_id = int(accounts[0]["id"])
+        if active_id is not None:
+            self._activate_account(active_id, create=True)
+        else:
+            self._show_welcome()
+
+    # ------------------------------------------------------------------ UI
     def _build_ui(self) -> None:
         splitter = QSplitter(Qt.Orientation.Horizontal)
         self.setCentralWidget(splitter)
 
-        sidebar = QWidget()
-        side = QVBoxLayout(sidebar)
-        side.setContentsMargins(10, 10, 10, 10)
-        side.setSpacing(8)
+        sidebar_content = QWidget()
+        side = QVBoxLayout(sidebar_content)
+        side.setContentsMargins(10, 9, 10, 9)
+        side.setSpacing(6)
 
         self._search = QLineEdit()
         self._search.setPlaceholderText("搜索昵称或用户名…")
+        self._search.setFixedHeight(28)
         self._search.textChanged.connect(self._refresh_accounts)
         side.addWidget(self._search)
 
+        session_line = QHBoxLayout()
+        session_line.setSpacing(6)
+        self._session_count = QLabel(f"已开会话 0 / {MAX_SESSIONS} · 独立 Cookie")
+        self._session_count.setStyleSheet("color:#6b7280;font-size:9.5px;")
+        self._login_all_button = QPushButton("全部登录")
+        self._login_all_button.setObjectName("linkButton")
+        self._login_all_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._login_all_button.clicked.connect(self._login_all)
+        session_line.addWidget(self._session_count, 1)
+        session_line.addWidget(self._login_all_button)
+        side.addLayout(session_line)
+
         self._account_list = QListWidget()
-        self._account_list.itemDoubleClicked.connect(self._on_item_double_clicked)
-        side.addWidget(self._account_list, 1)
+        self._account_list.setFixedHeight(300)
+        self._account_list.setSpacing(3)
+        self._account_list.setSelectionMode(
+            QAbstractItemView.SelectionMode.SingleSelection
+        )
+        self._account_list.setStyleSheet(
+            "QListWidget { border:1px solid #e6e8eb; border-radius:8px; background:#ffffff; }"
+            "QListWidget::item { padding:0px; margin:0px; border:none; }"
+            "QListWidget::item:selected { background:transparent; }"
+        )
+        self._account_list.itemClicked.connect(self._on_account_clicked)
+        side.addWidget(self._account_list)
+        side.addStretch(1)
+
+        hint = QLabel(
+            "已登录会话会保留；关闭会话才清除 Cookie。"
+            "每会话约 150–250MB，建议 ≤ 5 个。"
+        )
+        hint.setWordWrap(True)
+        hint.setStyleSheet(
+            "color:#6b7280;background:#f8fafc;border:1px solid #e6e8eb;"
+            "border-radius:7px;padding:6px 7px;font-size:9.5px;line-height:1.45;"
+        )
+        side.addWidget(hint)
 
         login_row = QHBoxLayout()
         login_row.setSpacing(6)
         self._login_button = QPushButton("打开并登录")
         self._login_button.setObjectName("primary")
+        self._login_button.setFixedHeight(28)
         self._login_button.clicked.connect(self._open_and_login)
         login_row.addWidget(self._login_button, 3)
 
         self._browser_button = QPushButton("浏览器登录")
+        self._browser_button.setFixedHeight(28)
         self._browser_button.setToolTip("在系统默认浏览器中打开教务系统登录页")
         self._browser_button.clicked.connect(self._open_in_default_browser)
         login_row.addWidget(self._browser_button, 2)
         side.addLayout(login_row)
 
         grid = QGridLayout()
+        grid.setHorizontalSpacing(5)
+        grid.setVerticalSpacing(4)
         actions = [
-            ("设为当前", self._set_active),
             ("复制用户名", self._copy_username),
             ("复制密码", self._copy_password),
             ("添加", self._add_account),
@@ -212,121 +305,629 @@ class MainWindow(QMainWindow):
         ]
         for index, (text, handler) in enumerate(actions):
             button = QPushButton(text)
+            button.setFixedHeight(26)
+            button.setStyleSheet("font-size:10.5px;padding:2px 4px;")
             button.clicked.connect(handler)
-            grid.addWidget(button, index // 2, index % 2)
+            grid.addWidget(button, index // 3, index % 3)
         side.addLayout(grid)
 
         self._export_button = QPushButton("导出课表")
         self._export_button.setObjectName("export")
+        self._export_button.setFixedHeight(28)
+        self._export_button.setToolTip("导出当前账号的学生课表 PDF")
         self._export_button.clicked.connect(self._open_timetable)
         side.addWidget(self._export_button)
 
         self._eval_button = QPushButton("评教")
         self._eval_button.setObjectName("eval")
-        self._eval_button.setToolTip("打开学生评教并注入评教助手")
+        self._eval_button.setFixedHeight(28)
+        self._eval_button.setToolTip("打开当前账号的学生评教并注入评教助手")
         self._eval_button.clicked.connect(self._open_evaluation)
         side.addWidget(self._eval_button)
 
+        self._batch_eval_button = QPushButton("批量评教（已登录账号）")
+        self._batch_eval_button.setObjectName("eval")
+        self._batch_eval_button.setFixedHeight(28)
+        self._batch_eval_button.setStyleSheet(
+            "QPushButton { background:#fff1e8; color:#c2410c; border:1px solid #f3c3a6;"
+            "font-size:11px; font-weight:600; }"
+            "QPushButton:hover { background:#ffe8d9; }"
+            "QPushButton:disabled { color:#9ca3af; border:1px solid #d1d5db;"
+            "background:#eef0f3; }"
+        )
+        self._batch_eval_button.clicked.connect(self._batch_evaluate)
+        side.addWidget(self._batch_eval_button)
+
         self._about_button = QPushButton("关于")
+        self._about_button.setFixedHeight(26)
         self._about_button.clicked.connect(self._show_about)
         side.addWidget(self._about_button)
 
-        sidebar.setMinimumWidth(260)
-        sidebar.setMaximumWidth(340)
+        sidebar = QScrollArea()
+        sidebar.setWidgetResizable(True)
+        sidebar.setFrameShape(QFrame.Shape.NoFrame)
+        sidebar.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        sidebar.setWidget(sidebar_content)
+        sidebar.setMinimumWidth(300)
+        sidebar.setMaximumWidth(360)
 
         browser_panel = QWidget()
         browser = QVBoxLayout(browser_panel)
         browser.setContentsMargins(0, 0, 0, 0)
         browser.setSpacing(0)
 
+        header = QFrame()
+        header.setObjectName("sessionHeader")
+        header.setFixedHeight(54)
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(12, 7, 12, 7)
+        header_layout.setSpacing(9)
+
+        self._session_avatar = QLabel("?")
+        self._session_avatar.setFixedSize(34, 34)
+        self._session_avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._session_avatar.setStyleSheet(
+            "background:#e0ebff;color:#1d4ed8;border-radius:17px;"
+            "font-size:11px;font-weight:600;"
+        )
+
+        current_meta = QVBoxLayout()
+        current_meta.setContentsMargins(0, 0, 0, 0)
+        current_meta.setSpacing(1)
+        self._session_name = QLabel("未打开会话")
+        self._session_name.setObjectName("sessionName")
+        self._session_user = QLabel("点击左侧账号开始")
+        self._session_user.setObjectName("sessionUser")
+        current_meta.addWidget(self._session_name)
+        current_meta.addWidget(self._session_user)
+
+        self._session_status = QLabel("未连接")
+        self._session_status.setObjectName("sessionStatus")
+        self._set_chip(self._session_status, "未连接", "offline")
+
+        self._session_hint = QLabel("独立会话")
+        self._session_hint.setStyleSheet("color:#6b7280;font-size:10px;")
+
+        self._close_session_button = QPushButton("关闭会话")
+        self._close_session_button.setObjectName("closeSession")
+        self._close_session_button.setFixedHeight(26)
+        self._close_session_button.clicked.connect(self._close_active_session)
+
+        header_layout.addWidget(self._session_avatar)
+        header_layout.addLayout(current_meta)
+        header_layout.addWidget(self._session_status)
+        header_layout.addWidget(self._session_hint)
+        header_layout.addStretch(1)
+        header_layout.addWidget(self._close_session_button)
+        browser.addWidget(header)
+
         bar = QWidget()
         bar_layout = QHBoxLayout(bar)
         bar_layout.setContentsMargins(8, 6, 8, 6)
         bar_layout.setSpacing(6)
 
-        back_button = QPushButton("‹")
-        forward_button = QPushButton("›")
-        reload_button = QPushButton("⟳")
-        for button in (back_button, forward_button, reload_button):
-            button.setFixedSize(32, 30)
+        self._back_button = QPushButton("‹")
+        self._forward_button = QPushButton("›")
+        self._reload_button = QPushButton("⟳")
+        for button in (self._back_button, self._forward_button, self._reload_button):
+            button.setFixedSize(30, 28)
             bar_layout.addWidget(button)
-        back_button.clicked.connect(self._webview_back)
-        forward_button.clicked.connect(self._webview_forward)
-        reload_button.clicked.connect(self._webview_reload)
+        self._back_button.clicked.connect(self._webview_back)
+        self._forward_button.clicked.connect(self._webview_forward)
+        self._reload_button.clicked.connect(self._webview_reload)
 
         self._url_combo = QComboBox()
         self._url_combo.setEditable(True)
         self._url_combo.addItems([url for _label, url in SYSTEM_URLS])
         self._url_combo.setCurrentText(self._load_url())
+        self._url_combo.setFixedWidth(260)
+        self._url_combo.setToolTip("系统登录地址（会保存为默认地址）")
+        if self._url_combo.lineEdit() is not None:
+            self._url_combo.lineEdit().setCursorPosition(0)
         self._url_combo.currentTextChanged.connect(self._save_url)
-        bar_layout.addWidget(self._url_combo, 1)
+        bar_layout.addWidget(self._url_combo)
+
+        self._page_url = QLineEdit()
+        self._page_url.setReadOnly(True)
+        self._page_url.setPlaceholderText("当前页面地址")
+        self._page_url.setStyleSheet(
+            "QLineEdit { background:#f8f9fb; color:#4b5563; font-size:10.5px; }"
+        )
+        self._page_url.setToolTip("当前会话页面地址")
+        bar_layout.addWidget(self._page_url, 1)
         browser.addWidget(bar)
 
-        self._webview = QWebEngineView()
-        self._page = LoginPage(self)
-        self._webview.setPage(self._page)
-        self._page.scripts().insert(self._new_tab_script())
-        self._webview.loadFinished.connect(self._on_load_finished)
-        self._webview.urlChanged.connect(self._on_url_changed)
-        self._page.alert_received.connect(self._on_alert)
-        self._page.popup_requested.connect(self._on_popup)
-        self._page.profile().downloadRequested.connect(self._on_download_requested)
-        browser.addWidget(self._webview, 1)
+        self._stack = QStackedWidget()
+        self._welcome = self._build_welcome()
+        self._stack.addWidget(self._welcome)
+        browser.addWidget(self._stack, 1)
+
+        taskbar = QFrame()
+        taskbar.setObjectName("taskBar")
+        taskbar.setMinimumHeight(60)
+        taskbar.setMaximumHeight(190)
+        task_layout = QVBoxLayout(taskbar)
+        task_layout.setContentsMargins(12, 7, 12, 7)
+        task_layout.setSpacing(4)
+        task_head = QHBoxLayout()
+        task_head.setSpacing(7)
+        task_title = QLabel("后台任务")
+        task_title.setObjectName("taskTitle")
+        self._task_summary = QLabel("暂无任务")
+        self._task_summary.setObjectName("taskMeta")
+        task_hint = QLabel("切换账号不会中断任务")
+        task_hint.setObjectName("taskMeta")
+        task_head.addWidget(task_title)
+        task_head.addWidget(self._task_summary)
+        task_head.addStretch(1)
+        task_head.addWidget(task_hint)
+        task_layout.addLayout(task_head)
+
+        self._task_rows = QVBoxLayout()
+        self._task_rows.setSpacing(3)
+        task_layout.addLayout(self._task_rows)
+        browser.addWidget(taskbar)
 
         splitter.addWidget(sidebar)
         splitter.addWidget(browser_panel)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([300, 820])
+        splitter.setSizes([310, 870])
 
-    def _new_tab_script(self) -> QWebEngineScript:
-        script = QWebEngineScript()
-        script.setName("open-links-in-place")
-        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
-        script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
-        script.setRunsOnSubFrames(True)
-        script.setSourceCode(
-            "(function(){"
-            "document.addEventListener('click',function(e){"
-            "var el=e.target;"
-            "while(el&&el!==document){"
-            "if(el.tagName&&el.tagName.toLowerCase()==='a'&&el.getAttribute('target')==='_blank'){"
-            "el.setAttribute('target','_self');break;}"
-            "el=el.parentNode;"
-            "}"
-            "},true);"
-            "})();"
+    def _build_welcome(self) -> QWidget:
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title = QLabel("多开模式")
+        title.setStyleSheet("font-size:20px;font-weight:600;color:#1f2329;")
+        text = QLabel(
+            "点击左侧账号打开独立会话。\n"
+            "每个账号独立 Cookie，切换不重登；关闭会话才清除登录状态。"
         )
-        return script
+        text.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        text.setStyleSheet("color:#6b7280;font-size:11.5px;line-height:1.7;")
+        hint = QLabel(f"最多同时打开 {MAX_SESSIONS} 个会话")
+        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        hint.setStyleSheet("color:#9ca3af;font-size:10.5px;")
+        layout.addWidget(title)
+        layout.addSpacing(8)
+        layout.addWidget(text)
+        layout.addSpacing(8)
+        layout.addWidget(hint)
+        return widget
 
-    def _webview_back(self) -> None:
-        self._webview.back()
+    def _build_toast(self) -> None:
+        self._toast = QLabel(self)
+        self._toast.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._toast.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._toast.setStyleSheet(
+            "background:rgba(31,35,41,0.92);color:#ffffff;border-radius:7px;"
+            "padding:7px 12px;font-size:11px;"
+        )
+        self._toast.hide()
+        self._toast_timer = QTimer(self)
+        self._toast_timer.setSingleShot(True)
+        self._toast_timer.timeout.connect(self._toast.hide)
 
-    def _webview_forward(self) -> None:
-        self._webview.forward()
+    def _show_toast(self, text: str) -> None:
+        self._toast.setText(text)
+        self._toast.adjustSize()
+        self._position_toast()
+        self._toast.show()
+        self._toast.raise_()
+        self._toast_timer.start(2800)
 
-    def _webview_reload(self) -> None:
-        self._webview.reload()
+    def _position_toast(self) -> None:
+        if not hasattr(self, "_toast"):
+            return
+        x = max(12, (self.width() - self._toast.width()) // 2)
+        y = max(12, self.height() - self._toast.height() - 120)
+        self._toast.move(x, y)
 
-    def _open_timetable(self) -> None:
-        self._export_state = "loading_timetable"
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if self._toast.isVisible():
+            self._position_toast()
+
+    @staticmethod
+    def _set_chip(label: QLabel, text: str, kind: str) -> None:
+        label.setText(text)
+        label.setProperty("kind", kind)
+        label.style().unpolish(label)
+        label.style().polish(label)
+
+    # ------------------------------------------------------------------ 账号与会话
+    def _ensure_session(self, account_id: int) -> AccountSession | None:
+        session = self._sessions.get(account_id)
+        if session is not None:
+            return session
+        if len(self._sessions) >= MAX_SESSIONS:
+            QMessageBox.information(
+                self,
+                "会话已达上限",
+                f"最多同时打开 {MAX_SESSIONS} 个会话，请先关闭一个再打开新账号。",
+            )
+            return None
+        account = self._store.get_account(account_id)
+        if account is None:
+            return None
         base = self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
-        self._webview.load(QUrl(timetable_url(base)))
+        session = AccountSession(
+            account_id,
+            account["nickname"],
+            account["username"],
+            base,
+            self,
+        )
+        session.state_changed.connect(self._on_session_state_changed)
+        session.login_succeeded.connect(self._on_session_login_succeeded)
+        session.login_failed.connect(self._on_session_login_failed)
+        session.task_finished.connect(self._on_session_task_finished)
+        session.task_status_changed.connect(self._on_session_task_status)
+        session.error.connect(self._on_session_error)
+        session.pdf_saved.connect(self._on_session_pdf_saved)
+        session.view.urlChanged.connect(
+            lambda _url, aid=account_id: self._on_session_url_changed(aid)
+        )
+        self._sessions[account_id] = session
+        self._stack.addWidget(session.view)
+        self._refresh_accounts()
+        self._refresh_taskbar()
+        return session
+
+    def _activate_account(self, account_id: int, create: bool = True) -> None:
+        account = self._store.get_account(account_id)
+        if account is None:
+            return
+        session = self._sessions.get(account_id)
+        if session is None and create:
+            session = self._ensure_session(account_id)
+            if session is None:
+                self._select_active_item()
+                return
+            session.load_login_page(
+                self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
+            )
+        self._active_account_id = account_id
+        self._store.set_active_account_id(account_id)
+        if session is not None:
+            self._stack.setCurrentWidget(session.view)
+        else:
+            self._stack.setCurrentWidget(self._welcome)
+        self._refresh_accounts()
+        self._refresh_header()
+        self._refresh_page_url()
+        self._refresh_taskbar()
+        self._select_active_item()
+
+    def _on_account_clicked(self, item: QListWidgetItem | None) -> None:
+        if item is None:
+            return
+        account_id = int(item.data(Qt.ItemDataRole.UserRole))
+        self._activate_account(account_id, create=True)
+
+    def _select_active_item(self) -> None:
+        target = self._active_account_id
+        self._account_list.blockSignals(True)
+        try:
+            for index in range(self._account_list.count()):
+                item = self._account_list.item(index)
+                if int(item.data(Qt.ItemDataRole.UserRole)) == target:
+                    self._account_list.setCurrentItem(item)
+                    break
+            else:
+                self._account_list.clearSelection()
+        finally:
+            self._account_list.blockSignals(False)
+
+    def _refresh_accounts(self) -> None:
+        query = self._search.text().strip().lower()
+        selected = self._active_account_id
+        self._account_list.blockSignals(True)
+        try:
+            self._account_list.clear()
+            self._rows.clear()
+            for account in self._store.list_accounts():
+                searchable = (
+                    f"{account['nickname']} {account['username']} {account['notes']}"
+                ).lower()
+                if query and query not in searchable:
+                    continue
+                item = QListWidgetItem()
+                item.setData(Qt.ItemDataRole.UserRole, account["id"])
+                item.setSizeHint(QSize(0, 52))
+                self._account_list.addItem(item)
+
+                row = AccountRow(account["nickname"], account["username"])
+                session = self._sessions.get(account["id"])
+                if session is not None:
+                    row.set_status(session.status_text(), session.status_kind())
+                else:
+                    row.set_status("未登录", "offline")
+                row.set_active(account["id"] == self._active_account_id)
+                self._account_list.setItemWidget(item, row)
+                self._rows[account["id"]] = row
+                if account["id"] == selected:
+                    self._account_list.setCurrentItem(item)
+        finally:
+            self._account_list.blockSignals(False)
+        self._refresh_session_count()
+
+    def _update_row(self, account_id: int) -> None:
+        row = self._rows.get(account_id)
+        if row is None:
+            return
+        session = self._sessions.get(account_id)
+        if session is not None:
+            row.set_status(session.status_text(), session.status_kind())
+        else:
+            row.set_status("未登录", "offline")
+        row.set_active(account_id == self._active_account_id)
+
+    def _refresh_session_count(self) -> None:
+        count = len(self._sessions)
+        self._session_count.setText(
+            f"已开会话 {count} / {MAX_SESSIONS} · 独立 Cookie"
+        )
+        offline = self._offline_account_ids()
+        if self._batch_login_active:
+            self._login_all_button.setText("登录中…")
+            self._login_all_button.setEnabled(False)
+        else:
+            self._login_all_button.setText("全部登录" if offline else "全部已登录")
+            self._login_all_button.setEnabled(bool(offline))
+
+    def _offline_account_ids(self) -> list[int]:
+        result: list[int] = []
+        for account in self._store.list_accounts():
+            session = self._sessions.get(account["id"])
+            if session is None or session.state == STATE_OFFLINE:
+                result.append(int(account["id"]))
+        return result
+
+    def _active_session(self) -> AccountSession | None:
+        if self._active_account_id is None:
+            return None
+        return self._sessions.get(self._active_account_id)
+
+    def _refresh_header(self) -> None:
+        session = self._active_session()
+        if session is None:
+            self._session_name.setText("未打开会话")
+            self._session_user.setText("点击左侧账号开始")
+            self._session_avatar.setText("?")
+            self._set_chip(self._session_status, "未连接", "offline")
+            self._session_hint.setText("独立会话")
+            self._close_session_button.setEnabled(False)
+            self._login_button.setText("打开并登录")
+            self._login_button.setEnabled(False)
+            self._login_button.setStyleSheet("")
+            self._export_button.setEnabled(False)
+            self._eval_button.setEnabled(False)
+            self._back_button.setEnabled(False)
+            self._forward_button.setEnabled(False)
+            self._reload_button.setEnabled(False)
+            self._refresh_batch_eval_button()
+            return
+
+        self._session_name.setText(session.nickname)
+        self._session_user.setText(session.username)
+        self._session_avatar.setText(account_initial(session.nickname))
+        self._set_chip(
+            self._session_status, session.status_text(), session.status_kind()
+        )
+        self._session_hint.setText("独立会话")
+        self._close_session_button.setEnabled(True)
+
+        if session.state == STATE_LOGGING:
+            self._login_button.setText("正在登录…")
+            self._login_button.setEnabled(False)
+            self._login_button.setStyleSheet(
+                "background:#e0ebff;color:#1d4ed8;border:1px solid #c7d8ff;"
+                "font-weight:600;padding:6px 10px;"
+            )
+        elif session.logged_in:
+            self._login_button.setText("已登录 · 会话保留")
+            self._login_button.setEnabled(False)
+            self._login_button.setStyleSheet(
+                "background:#e9f7ef;color:#15803d;border:1px solid #c7ead4;"
+                "font-weight:600;padding:6px 10px;"
+            )
+        else:
+            self._login_button.setText("打开并登录")
+            self._login_button.setEnabled(True)
+            self._login_button.setStyleSheet("")
+
+        can_task = session.state == STATE_ONLINE and not session.is_busy
+        self._export_button.setEnabled(can_task)
+        self._eval_button.setEnabled(can_task)
+        self._back_button.setEnabled(True)
+        self._forward_button.setEnabled(True)
+        self._reload_button.setEnabled(True)
+        self._refresh_batch_eval_button()
+
+    def _refresh_batch_eval_button(self) -> None:
+        targets = [
+            s
+            for s in self._sessions.values()
+            if s.state == STATE_ONLINE and not s.is_busy
+        ]
+        self._batch_eval_button.setEnabled(bool(targets))
+
+    # ------------------------------------------------------------------ 登录
+    def _open_and_login(self) -> None:
+        session = self._active_session()
+        if session is None:
+            self._show_toast("请先在左侧选择一个账号")
+            return
+        if session.state == STATE_LOGGING or session.is_busy:
+            self._show_toast("该账号正在运行任务，请稍候")
+            return
+        if session.logged_in:
+            self._show_toast("该账号已登录，切换不会重新登录")
+            return
+        account = self._store.get_account(session.account_id)
+        if account is None:
+            self._refresh_accounts()
+            return
+        try:
+            password = self._store.get_password(session.account_id)
+        except EncryptionError as exc:
+            QMessageBox.critical(self, "错误", f"无法解密密码：{exc}")
+            return
+        base = self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
+        if not session.begin_login(account["username"], password, base):
+            self._show_toast("该账号正在运行任务，暂时不能登录")
+
+    def _open_in_default_browser(self) -> None:
+        url = external_login_url(self._url_combo.currentText())
+        self._save_url(url)
+        if not QDesktopServices.openUrl(QUrl(url)):
+            QMessageBox.warning(
+                self, "打开失败", "无法调用系统默认浏览器，请检查系统设置。"
+            )
+
+    def _login_all(self) -> None:
+        if self._batch_login_active:
+            return
+        targets = self._offline_account_ids()
+        if not targets:
+            self._show_toast("所有账号都已登录")
+            return
+        available = MAX_SESSIONS - len(self._sessions)
+        if available <= 0:
+            QMessageBox.information(
+                self,
+                "会话已达上限",
+                f"最多同时打开 {MAX_SESSIONS} 个会话，请先关闭一个。",
+            )
+            return
+        if len(targets) > available:
+            targets = targets[:available]
+        answer = QMessageBox.question(
+            self,
+            "全部登录",
+            f"将使用已保存的密码依次登录 {len(targets)} 个账号。\n"
+            "每个账号会建立独立会话，登录后可切换使用。",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._batch_login_active = True
+        self._batch_login_queue = list(targets)
+        self._batch_login_results = []
+        self._batch_login_current_id = None
+        self._refresh_session_count()
+        self._start_next_batch_login()
+
+    def _start_next_batch_login(self) -> None:
+        if not self._batch_login_active:
+            return
+        if not self._batch_login_queue:
+            self._finish_batch_login()
+            return
+        account_id = self._batch_login_queue.pop(0)
+        account = self._store.get_account(account_id)
+        if account is None:
+            self._batch_login_results.append(("已删除的账号", False, "账号不存在"))
+            QTimer.singleShot(0, self._start_next_batch_login)
+            return
+        session = self._sessions.get(account_id)
+        if session is None:
+            session = self._ensure_session(account_id)
+        if session is None:
+            self._batch_login_results.append(
+                (account["nickname"], False, "会话已达上限")
+            )
+            QTimer.singleShot(0, self._start_next_batch_login)
+            return
+        if session.logged_in:
+            self._batch_login_results.append((account["nickname"], True, "已登录"))
+            QTimer.singleShot(0, self._start_next_batch_login)
+            return
+        if session.state == STATE_LOGGING or session.is_busy:
+            self._batch_login_results.append(
+                (account["nickname"], False, "正在运行其他任务")
+            )
+            QTimer.singleShot(0, self._start_next_batch_login)
+            return
+        try:
+            password = self._store.get_password(account_id)
+        except EncryptionError:
+            self._batch_login_results.append(
+                (account["nickname"], False, "无法解密密码")
+            )
+            QTimer.singleShot(0, self._start_next_batch_login)
+            return
+        base = self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
+        self._batch_login_current_id = account_id
+        if not session.begin_login(account["username"], password, base):
+            self._batch_login_results.append(
+                (account["nickname"], False, "无法开始登录")
+            )
+            QTimer.singleShot(0, self._start_next_batch_login)
+
+    def _record_batch_login(self, account_id: int, success: bool, message: str) -> None:
+        if not self._batch_login_active:
+            return
+        account = self._store.get_account(account_id)
+        name = account["nickname"] if account else str(account_id)
+        self._batch_login_results.append((name, success, message))
+        QTimer.singleShot(700, self._start_next_batch_login)
+
+    def _finish_batch_login(self) -> None:
+        self._batch_login_active = False
+        self._batch_login_current_id = None
+        self._refresh_session_count()
+        failures = [item for item in self._batch_login_results if not item[1]]
+        if failures:
+            detail = "\n".join(
+                f"· {name}：{message or '登录失败'}" for name, _ok, message in failures
+            )
+            QMessageBox.warning(
+                self,
+                "全部登录完成",
+                f"成功 {len(self._batch_login_results) - len(failures)} 个，"
+                f"失败 {len(failures)} 个：\n{detail}",
+            )
+        else:
+            self._show_toast("全部账号登录完成")
+
+    # ------------------------------------------------------------------ 导出与评教
+    def _open_timetable(self) -> None:
+        session = self._active_session()
+        if session is None:
+            self._show_toast("请先在左侧选择一个账号")
+            return
+        if not session.logged_in:
+            self._show_toast("请先登录该账号")
+            return
+        if session.is_busy:
+            self._show_toast(f"该账号正在运行「{session.task}」")
+            return
+        session.start_timetable_export()
 
     def _open_evaluation(self) -> None:
-        if self._eval_state is not None:
+        session = self._active_session()
+        if session is None:
+            self._show_toast("请先在左侧选择一个账号")
             return
-        if self._login_in_progress:
-            QMessageBox.information(self, "提示", "正在登录，请稍候再试")
+        if not session.logged_in:
+            self._show_toast("请先登录该账号")
             return
-
+        if session.is_busy:
+            self._show_toast(f"该账号正在运行「{session.task}」")
+            return
         box = QMessageBox(self)
         box.setWindowTitle("启动评教助手？")
         box.setIcon(QMessageBox.Icon.Question)
         box.setText(
-            "将打开「学生评教」页面；若尚未登录，会先用当前账号自动登录。\n\n"
-            "进入后注入「评教助手」，脚本会把各项指标选为「优 / 良」并逐位提交，"
-            "评教结果会真实保存。"
+            f"将为「{session.nickname}」打开学生评教并注入「评教助手」。\n\n"
+            "脚本会把各项指标选为「优 / 良」并逐位提交，评教结果会真实保存。"
         )
         box.setStandardButtons(
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
@@ -336,245 +937,267 @@ class MainWindow(QMainWindow):
         box.setDefaultButton(QMessageBox.StandardButton.No)
         if box.exec() != QMessageBox.StandardButton.Yes:
             return
+        session.start_evaluation(auto_start=True)
 
-        if self._needs_login():
-            account_id = self._auto_login_account_id()
-            if account_id is None:
-                return
-            self._eval_after_login = True
-            if not self._begin_login(account_id):
-                self._eval_after_login = False
+    def _batch_evaluate(self) -> None:
+        targets = [
+            s
+            for s in self._sessions.values()
+            if s.state == STATE_ONLINE and not s.is_busy
+        ]
+        if not targets:
+            self._show_toast("没有空闲的已登录账号")
+            return
+        names = "、".join(s.nickname for s in targets)
+        box = QMessageBox(self)
+        box.setWindowTitle("批量评教")
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setText(
+            f"将为以下 {len(targets)} 个账号同时启动评教：\n{names}\n\n"
+            "评教结果会真实保存，请确认这些账号都已完成核对。"
+        )
+        box.setStandardButtons(
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        box.button(QMessageBox.StandardButton.Yes).setText("同时开始")
+        box.button(QMessageBox.StandardButton.No).setText("取消")
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+        if box.exec() != QMessageBox.StandardButton.Yes:
+            return
+        self._batch_eval_active = True
+        for index, session in enumerate(targets):
+            QTimer.singleShot(
+                index * 400,
+                lambda s=session: s.start_evaluation(
+                    auto_start=True, quiet=True
+                ),
+            )
+
+    # ------------------------------------------------------------------ 会话信号
+    def _on_session_state_changed(self, account_id: int) -> None:
+        self._update_row(account_id)
+        if account_id == self._active_account_id:
+            self._refresh_header()
+            self._refresh_page_url()
+        else:
+            self._refresh_batch_eval_button()
+        self._refresh_taskbar()
+        self._refresh_session_count()
+
+    def _on_session_url_changed(self, account_id: int) -> None:
+        if account_id == self._active_account_id:
+            self._refresh_page_url()
+
+    def _refresh_page_url(self) -> None:
+        session = self._active_session()
+        self._page_url.setText(
+            session.view.url().toString() if session is not None else ""
+        )
+        self._page_url.setCursorPosition(0)
+
+    def _on_session_login_succeeded(self, account_id: int) -> None:
+        session = self._sessions.get(account_id)
+        if session is None:
+            return
+        self._update_row(account_id)
+        if self._batch_login_active:
+            self._record_batch_login(account_id, True, "")
+        else:
+            self._show_toast(f"{session.nickname} 已登录，独立会话已建立")
+
+    def _on_session_login_failed(self, account_id: int, message: str) -> None:
+        session = self._sessions.get(account_id)
+        name = session.nickname if session else str(account_id)
+        self._update_row(account_id)
+        if self._batch_login_active:
+            self._record_batch_login(account_id, False, message)
+        else:
+            QMessageBox.warning(self, "登录失败", f"{name}：{message}")
+
+    def _on_session_task_finished(
+        self, account_id: int, task: str, success: bool
+    ) -> None:
+        session = self._sessions.get(account_id)
+        name = session.nickname if session else str(account_id)
+        self._update_row(account_id)
+        self._refresh_header()
+        self._refresh_taskbar()
+        if task == "评教":
+            if not any(s.task == "评教" for s in self._sessions.values()):
+                self._batch_eval_active = False
+        if success:
+            self._show_toast(f"{name} · {task}完成")
+        else:
+            self._show_toast(f"{name} · {task}已停止")
+
+    def _on_session_task_status(self, account_id: int, text: str) -> None:
+        label = self._task_detail_labels.get(account_id)
+        if label is not None:
+            label.setText(text)
+            label.setToolTip(text)
+
+    def _on_session_error(self, account_id: int, title: str, message: str) -> None:
+        session = self._sessions.get(account_id)
+        name = session.nickname if session else str(account_id)
+        if self._batch_eval_active:
+            self._show_toast(f"{name}：{message}")
+            return
+        QMessageBox.warning(self, title, f"{name}：\n{message}")
+
+    def _on_session_pdf_saved(self, account_id: int, path: str) -> None:
+        session = self._sessions.get(account_id)
+        name = session.nickname if session else str(account_id)
+        self._show_toast(f"{name} 课表已保存：{Path(path).name}")
+
+    # ------------------------------------------------------------------ 任务栏
+    def _refresh_taskbar(self) -> None:
+        while self._task_rows.count():
+            item = self._task_rows.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        self._task_detail_labels.clear()
+
+        tasks = [s for s in self._sessions.values() if s.task]
+        self._task_summary.setText(
+            f"{len(tasks)} 个运行中" if tasks else "暂无任务"
+        )
+        if not tasks:
+            empty = QLabel("暂无后台任务。切换账号不会中断已登录会话。")
+            empty.setObjectName("taskMeta")
+            self._task_rows.addWidget(empty)
             return
 
-        self._start_eval_navigation()
+        for session in tasks:
+            row = QFrame()
+            row.setObjectName("taskRow")
+            layout = QHBoxLayout(row)
+            layout.setContentsMargins(6, 3, 6, 3)
+            layout.setSpacing(7)
 
-    def _needs_login(self) -> bool:
-        url = self._webview.url().toString()
-        return not url or url == "about:blank" or is_login_page_url(url)
+            dot = QLabel("●")
+            dot.setStyleSheet(
+                "color:#c2410c;font-size:9px;"
+                if session.task == "评教"
+                else "color:#16a34a;font-size:9px;"
+            )
+            dot.setFixedWidth(10)
 
-    def _auto_login_account_id(self) -> int | None:
+            name = QPushButton(f"{session.nickname} · {session.task}")
+            name.setObjectName("taskName")
+            name.setCursor(Qt.CursorShape.PointingHandCursor)
+            name.clicked.connect(
+                lambda _checked=False, aid=session.account_id: self._activate_account(aid)
+            )
+            name.setFixedWidth(170)
+            name.setToolTip("切换到该账号")
+
+            detail = QLabel(session.detail)
+            detail.setObjectName("taskMeta")
+            detail.setToolTip(session.detail)
+            detail.setSizePolicy(
+                QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+            )
+            self._task_detail_labels[session.account_id] = detail
+
+            progress = QProgressBar()
+            progress.setObjectName("taskProgress")
+            progress.setProperty(
+                "kind", "export" if session.task == "导出课表" else "eval"
+            )
+            progress.setRange(0, 0)
+            progress.setTextVisible(False)
+            progress.setFixedSize(90, 6)
+
+            stop = QPushButton("停止")
+            stop.setObjectName("stopTask")
+            stop.setCursor(Qt.CursorShape.PointingHandCursor)
+            stop.setFixedHeight(22)
+            stop.clicked.connect(
+                lambda _checked=False, s=session: s.stop_task()
+            )
+
+            layout.addWidget(dot)
+            layout.addWidget(name)
+            layout.addWidget(detail, 1)
+            layout.addWidget(progress)
+            layout.addWidget(stop)
+            self._task_rows.addWidget(row)
+
+    # ------------------------------------------------------------------ 导航与关闭
+    def _webview_back(self) -> None:
+        session = self._active_session()
+        if session is not None:
+            session.view.back()
+
+    def _webview_forward(self) -> None:
+        session = self._active_session()
+        if session is not None:
+            session.view.forward()
+
+    def _webview_reload(self) -> None:
+        session = self._active_session()
+        if session is not None:
+            session.view.reload()
+
+    def _close_active_session(self) -> None:
+        session = self._active_session()
+        if session is None:
+            self._show_toast("当前没有打开的会话")
+            return
+        if session.is_busy:
+            answer = QMessageBox.question(
+                self,
+                "关闭会话？",
+                f"{session.nickname} 正在运行「{session.task}」。"
+                "关闭会话会同时停止该任务。",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        account_id = session.account_id
+        view = session.view
+        self._stack.removeWidget(view)
+        session.close()
+        self._sessions.pop(account_id, None)
+        if self._active_account_id == account_id:
+            remaining = next(iter(self._sessions), None)
+            if remaining is not None:
+                self._active_account_id = remaining
+                self._store.set_active_account_id(remaining)
+                self._stack.setCurrentWidget(self._sessions[remaining].view)
+            else:
+                self._stack.setCurrentWidget(self._welcome)
+        self._refresh_accounts()
+        self._refresh_header()
+        self._refresh_page_url()
+        self._refresh_taskbar()
+        self._refresh_session_count()
+        self._select_active_item()
+        self._show_toast("会话已关闭，Cookie 已清除")
+
+    def _show_welcome(self) -> None:
+        self._stack.setCurrentWidget(self._welcome)
+        self._active_account_id = None
+        self._page_url.clear()
+        self._refresh_header()
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        for session in list(self._sessions.values()):
+            session.close()
+        self._sessions.clear()
+        super().closeEvent(event)
+
+    # ------------------------------------------------------------------ 账号操作
+    def _selected_account_id(self) -> int | None:
         item = self._account_list.currentItem()
         if item is not None:
             return int(item.data(Qt.ItemDataRole.UserRole))
-        active_id = self._store.get_active_account_id()
-        if active_id is not None and self._store.get_account(active_id) is not None:
-            return active_id
-        accounts = self._store.list_accounts()
-        if len(accounts) == 1:
-            return int(accounts[0]["id"])
-        if not accounts:
-            QMessageBox.information(self, "提示", "请先添加账号")
-        else:
-            QMessageBox.information(self, "提示", "请先在列表中选择要登录的账号")
+        if self._active_account_id is not None:
+            return self._active_account_id
+        QMessageBox.information(self, "提示", "请先在列表中选择一个账号")
         return None
-
-    def _start_eval_navigation(self) -> None:
-        self._eval_state = "waiting"
-        self._eval_attempts = 0
-        base = self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
-        self._webview.load(QUrl(evaluation_url(base)))
-        self._eval_timer.start()
-
-    def _poll_eval_page(self) -> None:
-        if self._eval_state != "waiting":
-            if self._eval_state is None:
-                self._eval_timer.stop()
-            return
-        if self._login_in_progress:
-            return
-        if is_login_page_url(self._webview.url().toString()):
-            self._eval_timer.stop()
-            self._capture_eval_diagnostics("login-redirect")
-            self._abort_eval("登录状态已失效，请重新点击「评教」")
-            return
-        if self._eval_attempts >= EVAL_POLL_MAX_ATTEMPTS:
-            self._eval_timer.stop()
-            self._capture_eval_diagnostics("timeout")
-            self._abort_eval(
-                "评教页面加载超时，请检查网络或系统入口。\n"
-                f"诊断信息保存到：{diagnostics_dir() / 'eval_debug.txt'}"
-            )
-            return
-        self._eval_attempts += 1
-        self._eval_state = "probing"
-        self._eval_guard.start(5000)
-        self._page.runJavaScript(page_probe_script(), self._on_eval_page_probed)
-
-    def _on_eval_page_probed(self, result: object) -> None:
-        self._eval_guard.stop()
-        if self._eval_state != "probing":
-            return
-        if result == "denied":
-            self._eval_timer.stop()
-            self._capture_eval_diagnostics("denied")
-            self._abort_eval(
-                "教务系统拒绝访问评教内容（没有访问权限）。\n"
-                "请先在浏览器中手动打开一次学生评教页，确认账号有评教权限、评教时间已开放。\n"
-                f"诊断信息保存到：{diagnostics_dir() / 'eval_debug.txt'}"
-            )
-            return
-        if result == "ok-denied":
-            self._capture_eval_diagnostics("denied-with-list")
-        elif result != "ok":
-            self._eval_state = "waiting"
-            return
-        try:
-            script = build_injection_script()
-        except OSError as exc:
-            self._abort_eval(f"读取评教脚本失败：{exc}")
-            return
-        self._eval_timer.stop()
-        self._eval_state = "injecting"
-        self._eval_guard.start(5000)
-        self._page.runJavaScript(script, self._on_eval_injected)
-
-    def _abort_eval(self, message: str) -> None:
-        self._eval_timer.stop()
-        self._eval_guard.stop()
-        self._eval_state = None
-        self._eval_attempts = 0
-        QMessageBox.warning(self, "评教助手", message)
-
-    def _capture_eval_diagnostics(self, reason: str) -> None:
-        def done(payload: object) -> None:
-            try:
-                path = write_eval_diagnostics(str(payload or ""), reason)
-                print(f"[评教诊断] 已保存：{path}")
-            except OSError as exc:
-                print(f"[评教诊断] 保存失败：{exc}")
-
-        self._page.runJavaScript(eval_diagnostics_script(), done)
-
-    def _reset_eval_guard(self) -> None:
-        if self._eval_state in ("probing", "injecting"):
-            self._eval_timer.stop()
-            self._eval_state = None
-            self._eval_attempts = 0
-
-    def _on_eval_injected(self, result: object) -> None:
-        self._eval_guard.stop()
-        self._eval_state = None
-        self._eval_attempts = 0
-        if result == "injected":
-            return
-        if result == "already":
-            QMessageBox.information(self, "评教助手", "评教助手已在当前页面运行")
-            return
-        QMessageBox.warning(
-            self,
-            "评教助手",
-            "脚本注入失败，请刷新评教页面后重试。",
-        )
-
-    def _show_about(self) -> None:
-        text = (
-            f"<h3>{APP_NAME}</h3>"
-            f"<p>版本：v{APP_VERSION}</p>"
-            f"<p>开发者：{DEVELOPER}</p>"
-            f"<p>邮箱：{EMAIL}</p>"
-            f"<p>© 2026 {DEVELOPER} · 保留所有权利</p>"
-        )
-        QMessageBox.about(self, f"关于 {APP_NAME}", text)
-
-    def _trigger_export_click(self) -> None:
-        script = (
-            "(function(){var b=document.getElementById('shcPDF');"
-            "if(b){b.click();return 'clicked';}return 'no-button';})()"
-        )
-        self._page.runJavaScript(script, self._on_export_clicked)
-
-    def _on_export_clicked(self, result: object) -> None:
-        if result != "no-button":
-            return
-        self._export_state = None
-        QMessageBox.warning(self, "下载失败", "未找到导出 PDF 按钮")
-
-    def _on_popup(self, view: QWebEngineView) -> None:
-        self._popups.append(view)
-        view.destroyed.connect(lambda *_args, v=view: self._forget_popup(v))
-        if self._export_state == "exporting":
-            self._export_popup = view
-            return
-        view.setWindowTitle(f"{APP_NAME} - 教务系统")
-        view.resize(1120, 720)
-        view.show()
-
-    def _forget_popup(self, view: QWebEngineView) -> None:
-        self._popups = [item for item in self._popups if item is not view]
-        if self._export_popup is view:
-            self._export_popup = None
-
-    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
-        for view in list(self._popups):
-            try:
-                view.close()
-            except Exception:  # noqa: BLE001
-                pass
-        self._popups.clear()
-        super().closeEvent(event)
-
-    def _on_download_requested(self, download: QWebEngineDownloadRequest) -> None:
-        suggested = download.suggestedFileName() or "课表.pdf"
-        initial_path = str(Path.home() / "Downloads" / suggested)
-        chosen, _selected = QFileDialog.getSaveFileName(
-            self, "保存课表 PDF", initial_path, "PDF 文件 (*.pdf)"
-        )
-        if not chosen:
-            download.cancel()
-            self._reset_export()
-            return
-        if not chosen.lower().endswith(".pdf"):
-            chosen += ".pdf"
-        target = Path(chosen)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        download.setDownloadDirectory(str(target.parent))
-        download.setDownloadFileName(target.name)
-        download.accept()
-        download.isFinishedChanged.connect(
-            lambda d=download, p=str(target): self._on_download_finished(d, p)
-        )
-
-    def _reset_export(self) -> None:
-        if self._export_popup is not None:
-            try:
-                self._export_popup.close()
-            except Exception:  # noqa: BLE001
-                pass
-            self._export_popup = None
-        self._export_state = None
-
-    def _on_download_finished(
-        self, download: QWebEngineDownloadRequest, path: str
-    ) -> None:
-        self._reset_export()
-        if download.state() == QWebEngineDownloadRequest.DownloadState.DownloadCompleted:
-            QMessageBox.information(self, "下载完成", f"课表 PDF 已保存：\n{path}")
-        else:
-            QMessageBox.warning(self, "下载未完成", "PDF 下载未完成，请重试")
-
-    def _refresh_accounts(self) -> None:
-        query = self._search.text().strip().lower()
-        active_id = self._store.get_active_account_id()
-        self._account_list.clear()
-        for account in self._store.list_accounts():
-            searchable = (
-                f"{account['nickname']} {account['username']} {account['notes']}"
-            ).lower()
-            if query and query not in searchable:
-                continue
-            name = account["nickname"] + (" ★" if account["id"] == active_id else "")
-            item = QListWidgetItem(f"{name}\n{account['username']}")
-            item.setData(Qt.ItemDataRole.UserRole, account["id"])
-            if account["id"] == active_id:
-                item.setBackground(QColor("#e9f7ef"))
-            self._account_list.addItem(item)
-
-    def _selected_account_id(self) -> int | None:
-        item = self._account_list.currentItem()
-        if item is None:
-            QMessageBox.information(self, "提示", "请先在列表中选择一个账号")
-            return None
-        return int(item.data(Qt.ItemDataRole.UserRole))
 
     def _load_url(self) -> str:
         saved = self._store.get_setting("login_url")
@@ -586,179 +1209,6 @@ class MainWindow(QMainWindow):
     def _save_url(self, text: str | None = None) -> None:
         value = (text if text is not None else self._url_combo.currentText()).strip()
         self._store.set_setting("login_url", value or DEFAULT_LOGIN_URL)
-
-    def _open_and_login(self) -> None:
-        if self._login_in_progress:
-            return
-        account_id = self._selected_account_id()
-        if account_id is None:
-            return
-        self._begin_login(account_id)
-
-    def _open_in_default_browser(self) -> None:
-        url = external_login_url(self._url_combo.currentText())
-        self._save_url(url)
-        if not QDesktopServices.openUrl(QUrl(url)):
-            QMessageBox.warning(
-                self,
-                "打开失败",
-                "无法调用系统默认浏览器，请检查系统设置。",
-            )
-
-    def _begin_login(self, account_id: int) -> bool:
-        account = self._store.get_account(account_id)
-        if account is None:
-            return False
-        try:
-            password = self._store.get_password(account_id)
-        except EncryptionError as exc:
-            QMessageBox.critical(self, "错误", f"无法解密密码：{exc}")
-            return False
-
-        self._save_url()
-        self._store.set_active_account_id(account_id)
-        self._refresh_accounts()
-
-        self._pending_login = (account["username"], password)
-        self._login_in_progress = True
-        self._login_button.setEnabled(False)
-
-        self._page.profile().cookieStore().deleteAllCookies()
-        url = self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
-        self._webview.load(QUrl(url))
-        self._login_timeout.start(30000)
-        return True
-
-    def _on_load_finished(self, ok: bool) -> None:
-        if self._pending_login is not None:
-            if not ok:
-                self._login_failed("页面加载失败，请检查系统地址和网络")
-                return
-
-            username, password = self._pending_login
-            self._pending_login = None
-            probe = (
-                "(function(){var d=document.getElementById('yzmDiv');"
-                "return !!(d && (d.offsetWidth>0||d.offsetHeight>0));})()"
-            )
-            self._page.runJavaScript(
-                probe, lambda need: self._after_captcha_probe(bool(need), username, password)
-            )
-            return
-
-        if self._export_state == "loading_timetable":
-            if not ok:
-                self._export_state = None
-                QMessageBox.warning(self, "下载失败", "课表页面加载失败，请检查网络")
-                return
-            if is_login_page_url(self._webview.url().toString()):
-                self._export_state = None
-                QMessageBox.warning(self, "提示", "请先登录后再下载课表 PDF")
-                return
-            self._export_state = "exporting"
-            QTimer.singleShot(1500, self._trigger_export_click)
-
-    def _after_captcha_probe(self, need_captcha: bool, username: str, password: str) -> None:
-        captcha: str | None = None
-        if need_captcha:
-            text, accepted = QInputDialog.getText(
-                self,
-                "需要验证码",
-                "系统要求输入验证码，请查看右侧浏览器中的验证码图片后输入：",
-            )
-            if not accepted or not text.strip():
-                self._login_failed("已取消登录（需要验证码）")
-                return
-            captcha = text.strip()
-        self._submit_login(username, password, captcha)
-
-    def _submit_login(self, username: str, password: str, captcha: str | None) -> None:
-        self._page.runJavaScript(
-            self._build_login_script(username, password, captcha),
-            self._on_login_injected,
-        )
-        self._login_poll.start()
-
-    def _build_login_script(self, username: str, password: str, captcha: str | None) -> str:
-        captcha_js = "null" if captcha is None else json.dumps(captcha)
-        return (
-            "(function(){"
-            "var u=document.getElementById('yhm'),p=document.getElementById('mm');"
-            "if(!u||!p){return 'fields-missing';}"
-            f"u.value={json.dumps(username)};"
-            "var base=(typeof _path!=='undefined'?_path:'/jwglxt');"
-            "fetch(base+'/xtgl/login_getPublicKey.html?time='+Date.now())"
-            ".then(function(r){return r.json();})"
-            ".then(function(key){"
-            "var rsa=new RSAKey();"
-            "rsa.setPublic(b64tohex(key.modulus),b64tohex(key.exponent));"
-            f"var enc=hex2b64(rsa.encrypt({json.dumps(password)}));"
-            "p.value=enc;"
-            "var h=document.getElementById('hidMm');if(h){h.value=enc;}"
-            f"var y=document.getElementById('yzm');if(y&&{captcha_js}!==null){{y.value={captcha_js};}}"
-            "var f=u.form;if(f){f.submit();return 'submitted';}"
-            "return 'no-form';"
-            "})"
-            ".catch(function(e){console.log('login-err',e.message);});"
-            "return 'started';"
-            "})()"
-        )
-
-    def _on_login_injected(self, result: object) -> None:
-        if result in ("fields-missing", "no-form"):
-            self._login_failed("登录页结构异常，请确认系统地址是否正确")
-
-    def _on_url_changed(self, url: QUrl) -> None:
-        if self._login_in_progress and not is_login_page_url(url.toString()):
-            self._login_success()
-
-    def _on_alert(self, message: str) -> None:
-        if self._login_in_progress:
-            self._login_failed(message or "登录失败，请检查用户名或密码")
-
-    def _on_login_timeout(self) -> None:
-        if self._login_in_progress:
-            self._login_failed("登录超时，请检查网络或账号密码")
-
-    def _poll_login_result(self) -> None:
-        if not self._login_in_progress:
-            self._login_poll.stop()
-            return
-        script = (
-            "(document.getElementById('tips')"
-            "?(document.getElementById('tips').innerText||'').trim():'')"
-        )
-        self._page.runJavaScript(script, self._on_tips_result)
-
-    def _on_tips_result(self, text: object) -> None:
-        if not self._login_in_progress:
-            return
-        message = str(text).strip()
-        if message:
-            self._login_failed(message)
-
-    def _login_success(self) -> None:
-        self._login_in_progress = False
-        self._login_timeout.stop()
-        self._login_poll.stop()
-        self._login_button.setEnabled(True)
-        if self._eval_after_login:
-            self._eval_after_login = False
-            self._start_eval_navigation()
-            return
-        QMessageBox.information(self, "登录成功", "已登录教务系统。")
-
-    def _login_failed(self, message: str) -> None:
-        self._eval_after_login = False
-        self._login_in_progress = False
-        self._pending_login = None
-        self._login_timeout.stop()
-        self._login_poll.stop()
-        self._login_button.setEnabled(True)
-        QMessageBox.warning(self, "登录失败", message)
-
-    def _on_item_double_clicked(self, _item: QListWidgetItem) -> None:
-        self._set_active()
 
     def _add_account(self) -> None:
         dialog = AccountDialog(self, "添加账号")
@@ -782,26 +1232,45 @@ class MainWindow(QMainWindow):
         dialog = AccountDialog(self, "编辑账号", initial={**account, "password": password})
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result:
             self._store.update_account(account_id, **dialog.result)
+            session = self._sessions.get(account_id)
+            if session is not None:
+                session.update_identity(
+                    dialog.result["nickname"], dialog.result["username"]
+                )
             self._refresh_accounts()
+            if account_id == self._active_account_id:
+                self._refresh_header()
 
     def _delete_account(self) -> None:
         account_id = self._selected_account_id()
         if account_id is None:
             return
         answer = QMessageBox.question(
-            self, "确认删除", "确定要删除该账号吗？此操作不可撤销。"
+            self,
+            "确认删除",
+            "确定要删除该账号吗？此操作不可撤销。"
+            + ("该账号的会话会同时关闭。" if account_id in self._sessions else ""),
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
+        session = self._sessions.pop(account_id, None)
+        if session is not None:
+            self._stack.removeWidget(session.view)
+            session.close()
         self._store.delete_account(account_id)
+        if self._active_account_id == account_id:
+            remaining = next(iter(self._sessions), None)
+            self._active_account_id = remaining
+            if remaining is not None:
+                self._store.set_active_account_id(remaining)
+                self._stack.setCurrentWidget(self._sessions[remaining].view)
+            else:
+                self._stack.setCurrentWidget(self._welcome)
         self._refresh_accounts()
-
-    def _set_active(self) -> None:
-        account_id = self._selected_account_id()
-        if account_id is None:
-            return
-        self._store.set_active_account_id(account_id)
-        self._refresh_accounts()
+        self._refresh_header()
+        self._refresh_page_url()
+        self._refresh_taskbar()
+        self._refresh_session_count()
 
     def _copy_username(self) -> None:
         account_id = self._selected_account_id()
@@ -823,15 +1292,21 @@ class MainWindow(QMainWindow):
         self._copy_to_clipboard(password)
 
     def _copy_to_clipboard(self, text: str) -> None:
-        from PySide6.QtWidgets import QApplication
-
         QApplication.clipboard().setText(text)
         self._clipboard_timer.start(30000)
 
     def _clear_clipboard(self) -> None:
-        from PySide6.QtWidgets import QApplication
-
         QApplication.clipboard().clear()
+
+    def _show_about(self) -> None:
+        text = (
+            f"<h3>{APP_NAME}</h3>"
+            f"<p>版本：v{APP_VERSION}</p>"
+            f"<p>开发者：{DEVELOPER}</p>"
+            f"<p>邮箱：{EMAIL}</p>"
+            f"<p>© 2026 {DEVELOPER} · 保留所有权利</p>"
+        )
+        QMessageBox.about(self, f"关于 {APP_NAME}", text)
 
     def _import_csv(self) -> None:
         path, _selected_filter = QFileDialog.getOpenFileName(

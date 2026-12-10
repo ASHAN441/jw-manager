@@ -86,6 +86,12 @@ class EvalScriptTest(unittest.TestCase):
             self.assertIn("原因: denied", text)
             self.assertIn('"tempGrid": true', text)
 
+    def test_write_diagnostics_custom_filename(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_eval_diagnostics("{}", "test", Path(tmp), "eval_debug_3.txt")
+            self.assertEqual(path.name, "eval_debug_3.txt")
+            self.assertTrue(path.is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

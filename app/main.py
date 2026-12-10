@@ -67,6 +67,59 @@ QPushButton#eval {
 }
 QPushButton#eval:hover { background: #9a3412; }
 QComboBox { padding: 6px 10px; }
+QPushButton:disabled { color: #9ca3af; }
+QFrame#sessionHeader { background: #ffffff; border-bottom: 1px solid #e6e8eb; }
+QLabel#sessionName { font-size: 14px; font-weight: 600; }
+QLabel#sessionUser { color: #6b7280; font-size: 10.5px; }
+QLabel#sessionStatus {
+    padding: 3px 8px;
+    border-radius: 9px;
+    background: #f3f4f6;
+    color: #6b7280;
+    font-size: 10px;
+}
+QLabel#sessionStatus[kind="online"] { background: #e9f7ef; color: #15803d; }
+QLabel#sessionStatus[kind="running"] { background: #fff1e8; color: #c2410c; }
+QLabel#sessionStatus[kind="logging"] { background: #e0ebff; color: #1d4ed8; }
+QPushButton#linkButton {
+    border: none;
+    background: transparent;
+    color: #2563eb;
+    font-size: 10.5px;
+    padding: 0;
+}
+QPushButton#linkButton:hover { color: #1d4ed8; }
+QPushButton#linkButton:disabled { color: #9ca3af; }
+QPushButton#closeSession { font-size: 10.5px; padding: 2px 8px; }
+QFrame#taskBar { background: #ffffff; border-top: 1px solid #e6e8eb; }
+QFrame#taskRow { background: #fafbfc; border: 1px solid #eef0f3; border-radius: 6px; }
+QLabel#taskTitle { font-size: 11.5px; font-weight: 600; }
+QLabel#taskMeta { color: #6b7280; font-size: 10.5px; }
+QPushButton#taskName {
+    border: none;
+    background: transparent;
+    text-align: left;
+    padding: 0;
+    font-size: 11px;
+    font-weight: 600;
+    color: #1f2329;
+}
+QPushButton#taskName:hover { color: #2563eb; }
+QPushButton#stopTask {
+    border: none;
+    background: transparent;
+    color: #c2410c;
+    font-size: 10.5px;
+    padding: 0 4px;
+}
+QPushButton#stopTask:hover { color: #9a3412; }
+QProgressBar#taskProgress {
+    border: none;
+    background: #eef0f3;
+    border-radius: 3px;
+}
+QProgressBar#taskProgress::chunk { background: #f59e0b; border-radius: 3px; }
+QProgressBar#taskProgress[kind="export"]::chunk { background: #16a34a; }
 """
 
 

@@ -104,11 +104,12 @@ def write_eval_diagnostics(
     payload: str,
     reason: str = "",
     directory: Path | None = None,
+    filename: str = "eval_debug.txt",
 ) -> Path:
-    """把诊断结果写入 ``eval_debug.txt``，返回文件路径。"""
+    """把诊断结果写入指定文件，返回文件路径。"""
     target_dir = directory or diagnostics_dir()
     target_dir.mkdir(parents=True, exist_ok=True)
-    path = target_dir / "eval_debug.txt"
+    path = target_dir / filename
     header = (
         f"# 评教诊断 {datetime.now().astimezone().isoformat(timespec='seconds')}"
         f" · v{APP_VERSION}\n"
