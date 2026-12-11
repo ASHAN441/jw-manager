@@ -36,8 +36,9 @@
   }
   button, input { font-family: inherit; color: inherit; }
   .window {
-    width: 1200px;
-    height: 800px;
+    width: min(1200px, calc(100vw - 48px));
+    height: min(800px, calc(100vh - 48px));
+    min-height: 640px;
     background: var(--bg);
     border-radius: 12px;
     overflow: hidden;
@@ -499,11 +500,16 @@
 <script>
   const accounts = document.getElementById('accounts');
   const splitter = document.getElementById('splitter');
-  const DEFAULT = 240, MIN = 96;
-  let dragging = false, startY = 0, startH = 0;
+  const actions = document.querySelector('.actions');
+  const DEFAULT = 240, MIN = 96, ACTIONS_MIN = 140;
+  const tip = splitter.querySelector('.tip');
+  const TIP_IDLE = tip.textContent;
+  let dragging = false, startY = 0, startH = 0, startActions = 0;
 
   const clamp = (h) => {
-    const max = Math.max(MIN, accounts.parentElement.clientHeight - 300);
+    // 上限：列表长高时给下方操作区留出至少 ACTIONS_MIN 的高度，
+    // 下限保证任何时候都有可拖范围，窗口矮也能看出列表在动
+    const max = Math.max(startH + 24, startH + startActions - ACTIONS_MIN);
     return Math.min(Math.max(h, MIN), max);
   };
 
@@ -511,26 +517,36 @@
     dragging = true;
     startY = e.clientY;
     startH = accounts.getBoundingClientRect().height;
+    startActions = actions.getBoundingClientRect().height;
     splitter.classList.add('dragging');
-    splitter.setPointerCapture(e.pointerId);
+    document.body.style.cursor = 'row-resize';
+    document.body.style.userSelect = 'none';
+    // 指针捕获在部分内嵌预览里会抛错，捕获失败不影响窗口级监听
+    try { splitter.setPointerCapture(e.pointerId); } catch (_) {}
     e.preventDefault();
   });
 
-  splitter.addEventListener('pointermove', (e) => {
+  const onMove = (e) => {
     if (!dragging) return;
-    accounts.style.height = clamp(startH + e.clientY - startY) + 'px';
-  });
+    const h = clamp(startH + e.clientY - startY);
+    accounts.style.height = h + 'px';
+    tip.textContent = `列表高度 ${Math.round(h)}px`;
+  };
 
-  const stop = (e) => {
+  const stop = () => {
     if (!dragging) return;
     dragging = false;
     splitter.classList.remove('dragging');
-    if (e && e.pointerId !== undefined && splitter.hasPointerCapture(e.pointerId)) {
-      splitter.releasePointerCapture(e.pointerId);
-    }
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+    tip.textContent = TIP_IDLE;
   };
-  splitter.addEventListener('pointerup', stop);
-  splitter.addEventListener('pointercancel', stop);
+
+  // 监听挂在 window 上：指针移出分隔条、甚至移出窗口也能继续跟随
+  window.addEventListener('pointermove', onMove, true);
+  window.addEventListener('pointerup', stop, true);
+  window.addEventListener('pointercancel', stop, true);
+  window.addEventListener('blur', stop);
 
   splitter.addEventListener('dblclick', () => {
     accounts.style.height = DEFAULT + 'px';
