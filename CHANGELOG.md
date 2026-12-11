@@ -8,6 +8,15 @@
 
 发布流程：修改 `app/meta.py` 的 `APP_VERSION` → 在下方新增对应条目 → 运行全部测试 → 提交并打 `v<版本号>` 标签 → 打包产物命名为 `教务系统管理器-v<版本号>-win64.rar`。
 
+## [1.4.1] - 2026-12-11
+
+### 修复
+
+- 后台会话评教被 Chromium 隐藏页节流：评教助手在隐藏页面直接点击，跳过 15 步鼠标轨迹
+- 成功弹窗「确定」按钮在隐藏页 `offsetWidth=0` 时也能识别并点击
+- 启动时自动追加反节流参数（`disable-background-timer-throttling`、`disable-backgrounding-occluded-windows`、`disable-renderer-backgrounding`），后台评教与前台速度一致
+- 评教/导出开始前将页面生命周期设为 Active，避免隐藏页被冻结
+
 ## [1.4.0] - 2026-12-10
 
 ### 新增

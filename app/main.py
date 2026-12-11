@@ -6,6 +6,11 @@ import os
 import sys
 from pathlib import Path
 
+from .runtime import prepare_chromium_flags
+
+# 必须在导入 QtWebEngine 之前设置，否则后台会话会被 Chromium 节流。
+prepare_chromium_flags()
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QFontDatabase, QIcon
 from PySide6.QtWebEngineCore import QWebEngineProfile

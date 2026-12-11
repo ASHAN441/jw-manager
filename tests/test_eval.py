@@ -42,6 +42,11 @@ class EvalScriptTest(unittest.TestCase):
         self.assertIn("selectEvaluationRow(nextTarget)", source)
         self.assertIn("评教内容没有访问权限，已停止", source)
 
+    def test_userscript_direct_clicks_in_hidden_page(self) -> None:
+        source = read_userscript()
+        self.assertIn("document.visibilityState === 'hidden'", source)
+        self.assertIn("element.click();", source)
+
     def test_injection_adds_gm_addstyle_shim(self) -> None:
         script = build_injection_script("window.__demo = 1;")
         self.assertIn("window.GM_addStyle=function(css)", script)

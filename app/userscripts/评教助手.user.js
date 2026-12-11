@@ -60,7 +60,17 @@
         if (!element) return;
         
         const rect = element.getBoundingClientRect();
-        if (rect.width === 0 || rect.height === 0) return; 
+        if (rect.width === 0 || rect.height === 0) {
+            element.click();
+            return;
+        }
+
+        // 后台会话的页面处于 hidden 状态，浏览器会节流 setTimeout；
+        // 鼠标轨迹只是拟人化，后台任务直接点击，避免 15 步等待被拖慢。
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+            element.click();
+            return;
+        }
 
         const targetX = rect.left + rect.width / 2 + (Math.random() * 4 - 2);
         const targetY = rect.top + rect.height / 2 + (Math.random() * 4 - 2);
@@ -264,7 +274,7 @@
                 if (!isRunning) return;
                 
                 const btnOk = findById('btn_ok');
-                if (btnOk && btnOk.offsetWidth > 0) {
+                if (btnOk && (btnOk.offsetWidth > 0 || document.visibilityState === 'hidden')) {
                     confirmBtn = btnOk;
                     break;
                 }

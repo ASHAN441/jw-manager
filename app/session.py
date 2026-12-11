@@ -392,6 +392,7 @@ class AccountSession(QObject):
             return False
         if base_url:
             self.base_url = base_url.strip() or DEFAULT_LOGIN_URL
+        self._ensure_active_page()
         self.task = "导出课表"
         self._export_state = "loading_timetable"
         self._emit_state(STATE_EXPORTING, "正在打开课表页…")
@@ -484,6 +485,7 @@ class AccountSession(QObject):
             return False
         if base_url:
             self.base_url = base_url.strip() or DEFAULT_LOGIN_URL
+        self._ensure_active_page()
         self.quiet = quiet
         self._eval_auto_start = auto_start
         self._eval_state = "waiting"
@@ -493,6 +495,13 @@ class AccountSession(QObject):
         self.view.load(QUrl(evaluation_url(self.base_url)))
         self._eval_timer.start()
         return True
+
+    def _ensure_active_page(self) -> None:
+        """避免隐藏会话被 QtWebEngine 冻结，保证后台任务继续执行。"""
+        try:
+            self.page.setLifecycleState(QWebEnginePage.LifecycleState.Active)
+        except (AttributeError, RuntimeError):
+            pass
 
     def _poll_eval_page(self) -> None:
         if self._eval_state != "waiting":
