@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>教务系统管理器 · 左侧栏重排 Demo</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --line: #e6e8eb;
+    --text: #1f2329;
+    --muted: #6b7280;
+    --faint: #9ca3af;
+    --primary: #2563eb;
+    --primary-dark: #1d4ed8;
+    --green: #16a34a;
+    --orange: #c2410c;
+    --orange-soft: #fff1e8;
+    --orange-line: #f3c3a6;
+    --green-soft: #e9f7ef;
+    --blue-soft: #e0ebff;
+    --row: #fafbfc;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: #dfe3e8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text);
+    font-family: "得意黑", "Smiley Sans", "Microsoft YaHei", "SimHei", sans-serif;
+  }
+  button, input { font-family: inherit; color: inherit; }
+  .window {
+    width: 1200px;
+    height: 800px;
+    background: var(--bg);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    box-shadow: 0 24px 70px rgba(15, 23, 42, .28);
+  }
+
+  /* ---------- 左侧栏 ---------- */
+  .sidebar {
+    width: 340px;
+    flex: 0 0 340px;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    padding: 10px 10px 8px;
+    gap: 6px;
+    min-height: 0;
+  }
+  .search {
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+    font-size: 11px;
+    outline: none;
+    flex: 0 0 auto;
+  }
+  .search:focus { border-color: #b9cdfb; }
+  .search::placeholder { color: var(--faint); }
+
+  .session-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 9.5px;
+    color: var(--muted);
+    padding: 0 2px;
+    flex: 0 0 auto;
+  }
+  .link {
+    border: none;
+    background: transparent;
+    color: var(--primary);
+    font-size: 10px;
+    padding: 0;
+    cursor: pointer;
+  }
+  .link:hover { color: var(--primary-dark); text-decoration: underline; }
+
+  /* 账号列表：高度由拖动改变 */
+  .accounts {
+    height: 240px;
+    min-height: 96px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff;
+    overflow-y: auto;
+    flex: 0 0 auto;
+  }
+  .acct {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 9px;
+    border-bottom: 1px solid #f2f4f7;
+    cursor: pointer;
+  }
+  .acct:last-child { border-bottom: none; }
+  .acct:hover { background: #f8fbff; }
+  .acct.active { background: var(--green-soft); }
+  .avatar {
+    width: 30px; height: 30px;
+    border-radius: 15px;
+    background: var(--blue-soft);
+    color: var(--primary-dark);
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 600;
+    flex: 0 0 auto;
+  }
+  .acct.active .avatar { background: #d8f0e2; color: #15803d; }
+  .acct-meta { min-width: 0; flex: 1; }
+  .acct-name {
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .acct-id { font-size: 9.5px; color: var(--muted); margin-top: 1px; }
+  .chip {
+    font-size: 9px;
+    padding: 2px 6px;
+    border-radius: 9px;
+    background: #f3f4f6;
+    color: var(--muted);
+    flex: 0 0 auto;
+  }
+  .chip.online { background: var(--green-soft); color: #15803d; }
+
+  /* 可拖动分隔条 */
+  .splitter {
+    height: 16px;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: row-resize;
+    position: relative;
+    user-select: none;
+    touch-action: none;
+    border-radius: 6px;
+  }
+  .splitter:hover, .splitter.dragging { background: #f4f7fd; }
+  .grip { display: flex; flex-direction: column; gap: 3px; align-items: center; }
+  .grip i {
+    display: block;
+    width: 4px; height: 2px;
+    border-radius: 2px;
+    background: #cfd6df;
+    transition: background .12s, width .12s;
+  }
+  .splitter:hover .grip i, .splitter.dragging .grip i { background: #8fb0f6; width: 8px; }
+  .splitter .tip {
+    position: absolute;
+    right: 6px;
+    font-size: 9px;
+    color: var(--faint);
+    opacity: 0;
+    transition: opacity .12s;
+    pointer-events: none;
+    background: #f4f7fd;
+    padding-left: 6px;
+  }
+  .splitter:hover .tip, .splitter.dragging .tip { opacity: 1; }
+
+  /* 下方操作区：列表变高时自动滚动，按钮始终可达 */
+  .actions {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 2px 2px 0;
+    scrollbar-width: thin;
+  }
+  .actions::-webkit-scrollbar { width: 6px; }
+  .actions::-webkit-scrollbar-thumb { background: #dfe3e8; border-radius: 3px; }
+
+  .row { display: flex; gap: 6px; }
+  .row > .grow-3 { flex: 3; }
+  .row > .grow-2 { flex: 2; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+
+  .btn {
+    min-height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+    font-size: 11px;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background .12s, border-color .12s, color .12s;
+  }
+  .btn:hover { background: #f3f4f6; }
+  .btn.lg { min-height: 34px; font-size: 11px; }
+  .btn.primary {
+    background: var(--primary);
+    border-color: transparent;
+    color: #fff;
+    font-weight: 600;
+  }
+  .btn.primary:hover { background: #1e56d6; }
+  .btn.export {
+    background: var(--green);
+    border-color: transparent;
+    color: #fff;
+    font-weight: 600;
+  }
+  .btn.export:hover { background: #148a40; }
+  .btn.eval {
+    background: var(--orange);
+    border-color: transparent;
+    color: #fff;
+    font-weight: 600;
+  }
+  .btn.eval:hover { background: #9a3412; }
+  .btn.batch {
+    background: var(--orange-soft);
+    border-color: var(--orange-line);
+    color: var(--orange);
+    font-weight: 600;
+    font-size: 11px;
+  }
+  .btn.batch:hover { background: #ffe8d9; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--muted); font-size: 10.5px; }
+  .btn.ghost:hover { background: #f3f4f6; color: var(--text); }
+
+  .divider { height: 1px; background: #f0f2f5; margin: 1px 2px; }
+
+  .hint {
+    background: #f8fafc;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 6px 7px;
+    font-size: 9.5px;
+    line-height: 1.45;
+    color: var(--muted);
+  }
+  .footer { display: flex; justify-content: flex-end; padding-top: 2px; margin-top: auto; }
+
+  /* ---------- 右侧：说明面板 ---------- */
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .topbar {
+    height: 54px;
+    background: #fff;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 12px;
+    flex: 0 0 auto;
+  }
+  .topbar .avatar { width: 34px; height: 34px; border-radius: 17px; }
+  .topbar .who { display: flex; flex-direction: column; gap: 1px; }
+  .topbar .who b { font-size: 14px; font-weight: 600; }
+  .topbar .who span { font-size: 10.5px; color: var(--muted); }
+  .topbar .chip { font-size: 10px; padding: 3px 8px; }
+  .topbar .btn { margin-left: auto; min-height: 28px; font-size: 10.5px; }
+
+  .doc { padding: 22px 26px; overflow-y: auto; }
+  .doc h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  .doc .sub { font-size: 11.5px; color: var(--muted); margin-bottom: 16px; }
+  .card {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+  }
+  .card h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; display: flex; align-items: center; gap: 7px; }
+  .idx {
+    width: 18px; height: 18px; border-radius: 9px;
+    background: var(--blue-soft); color: var(--primary-dark);
+    font-size: 10px; display: grid; place-items: center; flex: 0 0 auto;
+  }
+  .card p { font-size: 11.5px; line-height: 1.75; color: #374151; margin: 0 0 8px; }
+  .card p:last-child { margin-bottom: 0; }
+  .card code {
+    font-family: Consolas, "SFMono-Regular", monospace;
+    font-size: 10.5px;
+    background: #f3f4f6;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .clip-demo { display: flex; gap: 18px; align-items: flex-start; margin: 10px 0 2px; }
+  .clip-item { width: 150px; }
+  .clip-item > span { display: block; font-size: 10px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+  .before-btn {
+    height: 28px;
+    padding: 9px 12px;
+    border: none;
+    border-radius: 7px;
+    background: var(--primary);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .before-btn i { font-style: normal; line-height: 12px; display: block; }
+  .after-btn {
+    min-height: 34px;
+    border: none;
+    border-radius: 7px;
+    background: var(--primary);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+  .rules li { font-size: 11.5px; line-height: 1.6; color: #374151; display: flex; gap: 8px; }
+  .rules li b { font-weight: 600; color: var(--text); }
+  .rules .dot {
+    width: 5px; height: 5px; border-radius: 3px; background: #c7cfd9;
+    margin-top: 8px; flex: 0 0 auto;
+  }
+  .kbd {
+    font-size: 9.5px; color: var(--faint);
+    border: 1px solid var(--line); border-bottom-width: 2px;
+    border-radius: 4px; padding: 0 4px;
+  }
+</style>
+</head>
+<body>
+<div class="window">
+
+  <aside class="sidebar">
+    <input class="search" placeholder="搜索昵称或用户名…">
+    <div class="session-line">
+      <span>已开会话 1 / 5 · 独立 Cookie</span>
+      <button class="link">全部登录</button>
+    </div>
+
+    <div class="accounts" id="accounts">
+      <div class="acct active">
+        <div class="avatar">张</div>
+        <div class="acct-meta">
+          <div class="acct-name">张传山</div>
+          <div class="acct-id">2023123456</div>
+        </div>
+        <span class="chip online">在线</span>
+      </div>
+      <div class="acct">
+        <div class="avatar">李</div>
+        <div class="acct-meta">
+          <div class="acct-name">李雷</div>
+          <div class="acct-id">2023987654</div>
+        </div>
+        <span class="chip">未登录</span>
+      </div>
+      <div class="acct">
+        <div class="avatar">韩</div>
+        <div class="acct-meta">
+          <div class="acct-name">韩梅梅</div>
+          <div class="acct-id">2023556677</div>
+        </div>
+        <span class="chip">未登录</span>
+      </div>
+      <div class="acct">
+        <div class="avatar">王</div>
+        <div class="acct-meta">
+          <div class="acct-name">王老师（教务）</div>
+          <div class="acct-id">2023001122</div>
+        </div>
+        <span class="chip">未登录</span>
+      </div>
+    </div>
+
+    <div class="splitter" id="splitter" title="拖动调整账号列表高度，双击复位">
+      <span class="grip"><i></i><i></i><i></i></span>
+      <span class="tip">拖动调整列表高度 · 双击复位</span>
+    </div>
+
+    <div class="actions">
+      <div class="row">
+        <button class="btn primary lg grow-3">打开并登录</button>
+        <button class="btn lg grow-2">浏览器登录</button>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="grid3">
+        <button class="btn">添加</button>
+        <button class="btn">编辑</button>
+        <button class="btn">删除</button>
+      </div>
+      <div class="grid2">
+        <button class="btn">导入 CSV</button>
+        <button class="btn">导出 CSV</button>
+      </div>
+      <div class="grid2">
+        <button class="btn">复制用户名</button>
+        <button class="btn">复制密码</button>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="grid2">
+        <button class="btn export lg">导出课表</button>
+        <button class="btn eval lg">评教</button>
+      </div>
+      <button class="btn batch lg">批量评教（已登录账号）</button>
+
+      <div class="hint">已登录会话会保留；关闭会话才清除 Cookie。每会话约 150–250MB，建议 ≤ 5 个。</div>
+
+      <div class="footer">
+        <button class="btn ghost">关于</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div class="avatar" style="background:#d8f0e2;color:#15803d;">张</div>
+      <div class="who">
+        <b>张传山 · 2023级软件工程1班</b>
+        <span>2023123456</span>
+      </div>
+      <span class="chip online">在线</span>
+      <button class="btn">关闭会话</button>
+    </div>
+
+    <div class="doc">
+      <h1>左侧栏调整方案</h1>
+      <div class="sub">账号列表可拖动改高度；按钮不再写死高度，文字完整显示，字号、配色、字重均未改动。</div>
+
+      <div class="card">
+        <h2><span class="idx">1</span>为什么字被切</h2>
+        <p>换成得意黑后，10.5px 字号的行高是 <b>12px</b>。主按钮固定 28px 高、上下各留 9px 内边距，只剩 <b>10px</b> 给文字，底部 2px 的下沉笔画被裁掉——带括号、逗号和尾巴的汉字最明显。</p>
+        <p>默认按钮 28px 减 7px 内边距再减 2px 边框，可用 12px，正好等于行高，<b>零余量</b>——DPI 取整或合成粗体再涨 1px 就会切。</p>
+        <div class="clip-demo">
+          <div class="clip-item">
+            <div class="before-btn"><i>打开并登录</i></div>
+            <span>改前：28px 固定高 + 上下 9px 内边距<br>（示意，底部笔画被裁）</span>
+          </div>
+          <div class="clip-item">
+            <div class="after-btn">打开并登录</div>
+            <span>改后：最小高 34px，上下留白由字体行高撑开</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2><span class="idx">2</span>账号列表高度可调</h2>
+        <p>原来 <code>setFixedHeight(300)</code> 写死，列表占掉大半屏，下面的按钮被挤到滚动区外。改为列表与操作区之间放一条竖向分隔条：拖动即改高度，最少 96px，双击复位到 240px。</p>
+        <p>列表变高时，操作区自动出现细滚动条，<b>按钮永远可达</b>；窗口变矮时列表优先收缩，不再把「关于」顶出去。</p>
+      </div>
+
+      <div class="card">
+        <h2><span class="idx">3</span>按钮重新分组</h2>
+        <ul class="rules">
+          <li><span class="dot"></span><span><b>主操作</b>：打开并登录（主色 3 份）+ 浏览器登录（次色 2 份），一行不拆。</span></li>
+          <li><span class="dot"></span><span><b>账号</b>：添加 / 编辑 / 删除，三等分；改动前 7 个按钮挤在 3 列里，最后一行只剩「导出 CSV」一个孤零零。</span></li>
+          <li><span class="dot"></span><span><b>数据</b>：导入 CSV / 导出 CSV，两等分。</span></li>
+          <li><span class="dot"></span><span><b>剪贴板</b>：复制用户名 / 复制密码，两等分，靠近账号管理。</span></li>
+          <li><span class="dot"></span><span><b>课表与评教</b>：导出课表 + 评教并排各占一半，批量评教单独整行，视觉上「一键批处理」更突出。</span></li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2><span class="idx">4</span>尺寸规则（Qt 落地）</h2>
+        <ul class="rules">
+          <li><span class="dot"></span><span>按钮：<code>setFixedHeight</code> → <code>setMinimumHeight</code>，QSS 内边距改为 <code>0 12px</code>，高度 = 行高 + 12px。</span></li>
+          <li><span class="dot"></span><span>主按钮 34、次级 30、小按钮 28；行高、字重、配色一律沿用现有值。</span></li>
+          <li><span class="dot"></span><span>分隔条 <code>QSplitter(Qt.Vertical)</code>，手柄 6px，样式同列表边框色。</span></li>
+        </ul>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+  const accounts = document.getElementById('accounts');
+  const splitter = document.getElementById('splitter');
+  const DEFAULT = 240, MIN = 96;
+  let dragging = false, startY = 0, startH = 0;
+
+  const clamp = (h) => {
+    const max = Math.max(MIN, accounts.parentElement.clientHeight - 300);
+    return Math.min(Math.max(h, MIN), max);
+  };
+
+  splitter.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    startY = e.clientY;
+    startH = accounts.getBoundingClientRect().height;
+    splitter.classList.add('dragging');
+    splitter.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+
+  splitter.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    accounts.style.height = clamp(startH + e.clientY - startY) + 'px';
+  });
+
+  const stop = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    splitter.classList.remove('dragging');
+    if (e && e.pointerId !== undefined && splitter.hasPointerCapture(e.pointerId)) {
+      splitter.releasePointerCapture(e.pointerId);
+    }
+  };
+  splitter.addEventListener('pointerup', stop);
+  splitter.addEventListener('pointercancel', stop);
+
+  splitter.addEventListener('dblclick', () => {
+    accounts.style.height = DEFAULT + 'px';
+  });
+
+  document.querySelectorAll('.acct').forEach((el) => {
+    el.addEventListener('click', () => {
+      document.querySelectorAll('.acct').forEach((o) => o.classList.remove('active'));
+      el.classList.add('active');
+    });
+  });
+</script>
+</body>
+</html>
