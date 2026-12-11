@@ -1255,7 +1255,7 @@ class MainWindow(QMainWindow):
         box.setIcon(QMessageBox.Icon.Question)
         box.setText(
             f"将为「{session.nickname}」打开学生评教并注入「评教助手」。\n\n"
-            "脚本会把各项指标选为「优 / 良」并逐位提交，评教结果会真实保存。"
+            "脚本会把各项指标全部选为「优秀」并逐位提交，评教结果会真实保存。"
         )
         box.setStandardButtons(
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No

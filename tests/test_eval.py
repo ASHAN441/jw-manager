@@ -47,6 +47,12 @@ class EvalScriptTest(unittest.TestCase):
         self.assertIn("document.visibilityState === 'hidden'", source)
         self.assertIn("element.click();", source)
 
+    def test_userscript_selects_excellent_only(self) -> None:
+        source = read_userscript()
+        self.assertIn("全部选择评价指标（优秀）", source)
+        self.assertIn("options.find(r => r.value === '0')", source)
+        self.assertNotIn("Math.floor(Math.random() * (maxIdx + 1))", source)
+
     def test_injection_adds_gm_addstyle_shim(self) -> None:
         script = build_injection_script("window.__demo = 1;")
         self.assertIn("window.GM_addStyle=function(css)", script)

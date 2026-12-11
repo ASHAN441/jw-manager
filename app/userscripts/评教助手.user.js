@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         评教助手
 // @namespace    http://tampermonkey.net/
-// @version      6.4
-// @description  一键秒选优良，处理弹窗，跳过已评，开局自动修改每页显示30条
+// @version      6.5
+// @description  全部选择优秀，处理弹窗，跳过已评，开局自动修改每页显示30条
 // @author       shnnovn
 // @match        http://jwxt.synu.edu.cn/*
 // @grant        GM_addStyle
@@ -133,7 +133,7 @@
     const panel = document.createElement('div');
     panel.id = 'eval-panel';
     panel.innerHTML = `
-        <div style="margin-bottom:8px;">评教助手 8.0 (自动分页版)</div>
+        <div style="margin-bottom:8px;">评教助手 8.1 (全部优秀)</div>
         <button id="start-btn">开始执行</button>
         <button id="stop-btn">停止</button>
         <div id="status" style="margin-top:8px; font-size:12px; color:#aaa;">准备就绪</div>
@@ -236,8 +236,8 @@
             return; 
         }
 
-        // 一键秒选优良
-        setStatus("一键秒选评价指标(优/良)...");
+        // 全部选择“优秀”，不再随机优/良
+        setStatus("全部选择评价指标（优秀）...");
         const radios = queryAll('input.radio-pjf[type="radio"]');
         const groups = {};
         radios.forEach(r => {
@@ -245,13 +245,21 @@
             groups[r.name].push(r);
         });
 
+        const radioText = (radio) => {
+            const label = radio.closest ? radio.closest('label') : null;
+            if (label) return (label.innerText || '').trim();
+            const parent = radio.parentElement;
+            return parent ? (parent.innerText || '').trim() : '';
+        };
+
         for (let name in groups) {
             if (!isRunning) return;
             const options = groups[name];
-            // 只选 0 (优秀) 或 1 (良好)
-            const maxIdx = options.length > 1 ? 1 : 0; 
-            const targetRadio = options[Math.floor(Math.random() * (maxIdx + 1))];
-            
+            // 优先 value=0（正方“优秀”），其次按选项文字兜底
+            const targetRadio = options.find(r => r.value === '0')
+                || options.find(r => /优秀|^优$/.test(radioText(r)))
+                || options[0];
+
             if (targetRadio) {
                 targetRadio.checked = true;
                 targetRadio.dispatchEvent(new Event('change', { bubbles: true }));

@@ -559,7 +559,7 @@
           <div class="assistant-head">评教助手 <span>8.0</span></div>
           <div class="assistant-status" id="evalStatus">正在评教 · 第 3 / 11 位</div>
           <div class="assistant-progress"><i id="evalBar" style="width:42%"></i></div>
-          <div class="assistant-meta"><span id="evalPct">42%</span><span>自动选优/良 · 跳过已评</span></div>
+          <div class="assistant-meta"><span id="evalPct">42%</span><span>全部优秀 · 跳过已评</span></div>
           <button class="btn small" id="assistantStop">停止</button>
         </div>
       </div>
@@ -902,7 +902,7 @@
     openModal(
       '启动评教助手？',
       '<p>将为 <b>' + a.name + '</b> 打开学生评教并注入「评教助手」。</p>' +
-      '<p style="color:#9a3412;">脚本会把各项指标选为「优 / 良」并逐位提交，正式版会真实保存评教结果。</p>' +
+      '<p style="color:#9a3412;">脚本会把各项指标全部选为「优秀」并逐位提交，正式版会真实保存评教结果。</p>' +
       '<p style="color:#6b7280;">当前为演示环境，不会提交真实数据。</p>',
       { okLabel: '开始评教', onOk: () => startTask(a.id, '评教') }
     );

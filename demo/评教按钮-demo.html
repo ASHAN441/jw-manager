@@ -620,7 +620,7 @@
         </div>
         <h3 id="modalTitle">启动评教助手？</h3>
         <p>将打开「学生评教」页面；若尚未登录，会先用当前账号自动登录，随后注入「评教助手」脚本。</p>
-        <p class="warn">脚本会自动选「优 / 良」并逐位提交，结果会真实保存。</p>
+        <p class="warn">脚本会自动把各项指标全部选为「优秀」并逐位提交，结果会真实保存。</p>
         <div class="modal-actions">
           <button class="btn" id="cancelBtn">取消</button>
           <button class="btn solid-amber" id="confirmBtn">打开评教页并启动</button>
@@ -635,7 +635,7 @@
       <ul>
         <li>新增「评教」按钮的位置与层级：放在「导出课表」下方，原有按钮布局不变。</li>
         <li>点击后的完整链路：确认 → 打开评教页 → 注入脚本 → 右下角悬浮面板。</li>
-        <li>脚本行为：自动改每页 30 条、跳过已评、逐位选优/良并提交。</li>
+        <li>脚本行为：自动改每页 30 条、跳过已评、全部选优秀并提交。</li>
       </ul>
     </div>
     <div class="note-card">
@@ -880,7 +880,7 @@
       await sleep(350);
       if (aborted) return stopDone();
 
-      setStatus('一键秒选评价指标(优/良)...');
+      setStatus('全部选择评价指标（优秀）...');
       const inputs = [...document.querySelectorAll('#indicators input[type="radio"]')];
       inputs.forEach((input) => { input.checked = false; });
 
@@ -892,7 +892,7 @@
 
       for (const options of groups.values()) {
         if (aborted) return stopDone();
-        const target = options[Math.floor(Math.random() * Math.min(2, options.length))];
+        const target = options.find((input) => input.value === '0') || options[0];
         target.checked = true;
         await sleep(30);
       }
