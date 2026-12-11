@@ -179,9 +179,12 @@
   }
   .splitter:hover .tip, .splitter.dragging .tip { opacity: 1; }
 
-  /* 下方操作区：列表变高时自动滚动，按钮始终可达 */
+  /* 弹性空白：吸收列表高度变化，按钮区始终贴在左下角 */
+  .spacer { flex: 1 1 auto; min-height: 0; }
+
+  /* 下方操作区：固定在左下角，不参与拖动 */
   .actions {
-    flex: 1 1 auto;
+    flex: 0 0 auto;
     min-height: 0;
     overflow-y: auto;
     display: flex;
@@ -399,6 +402,8 @@
       <span class="tip">拖动调整列表高度 · 双击复位</span>
     </div>
 
+    <div class="spacer"></div>
+
     <div class="actions">
       <div class="row">
         <button class="btn primary lg grow-3">打开并登录</button>
@@ -470,8 +475,8 @@
 
       <div class="card">
         <h2><span class="idx">2</span>账号列表高度可调</h2>
-        <p>原来 <code>setFixedHeight(300)</code> 写死，列表占掉大半屏，下面的按钮被挤到滚动区外。改为列表与操作区之间放一条竖向分隔条：拖动即改高度，最少 96px，双击复位到 240px。</p>
-        <p>列表变高时，操作区自动出现细滚动条，<b>按钮永远可达</b>；窗口变矮时列表优先收缩，不再把「关于」顶出去。</p>
+        <p>按钮区<b>固定在左下角不动</b>，拖动的只有账号列表本身：<code>setFixedHeight(300)</code> 写死 → 可拖高度，最少 96px，最多长到把中间的空白吃完，双击分隔条复位。</p>
+        <p>列表和按钮之间那段弹性空白（现有的 <code>addStretch(1)</code>）负责吸收高度差，所以拖动时按钮位置一动不动，也不会被顶出可视区；窗口变矮时列表先自动收缩。</p>
       </div>
 
       <div class="card">
@@ -490,7 +495,7 @@
         <ul class="rules">
           <li><span class="dot"></span><span>按钮：<code>setFixedHeight</code> → <code>setMinimumHeight</code>，QSS 内边距改为 <code>0 12px</code>，高度 = 行高 + 12px。</span></li>
           <li><span class="dot"></span><span>主按钮 34、次级 30、小按钮 28；行高、字重、配色一律沿用现有值。</span></li>
-          <li><span class="dot"></span><span>分隔条 <code>QSplitter(Qt.Vertical)</code>，手柄 6px，样式同列表边框色。</span></li>
+          <li><span class="dot"></span><span>账号列表：<code>setFixedHeight(300)</code> → 可拖高度 + 6px 手柄，手柄只在列表下沿，按钮区不进分割、始终贴底。</span></li>
         </ul>
       </div>
     </div>
@@ -500,24 +505,29 @@
 <script>
   const accounts = document.getElementById('accounts');
   const splitter = document.getElementById('splitter');
-  const actions = document.querySelector('.actions');
-  const DEFAULT = 240, MIN = 96, ACTIONS_MIN = 140;
+  const spacer = document.querySelector('.spacer');
+  const DEFAULT = 240, MIN = 96;
   const tip = splitter.querySelector('.tip');
   const TIP_IDLE = tip.textContent;
-  let dragging = false, startY = 0, startH = 0, startActions = 0;
+  let dragging = false, startY = 0, startH = 0, maxH = DEFAULT;
 
-  const clamp = (h) => {
-    // 上限：列表长高时给下方操作区留出至少 ACTIONS_MIN 的高度，
-    // 下限保证任何时候都有可拖范围，窗口矮也能看出列表在动
-    const max = Math.max(startH + 24, startH + startActions - ACTIONS_MIN);
-    return Math.min(Math.max(h, MIN), max);
+  // 可用的最大高度 = 当前列表高度 + 弹性空白（空白吃完时列表正好贴住按钮区）
+  const maxListHeight = () =>
+    accounts.getBoundingClientRect().height + spacer.getBoundingClientRect().height;
+
+  // 面板矮的时候先缩小列表，保证按钮区完整可见；同时留出约三分之一的拖动行程
+  const fitToList = () => {
+    accounts.style.height = MIN + 'px';
+    const max = maxListHeight();
+    const target = Math.round(MIN + (max - MIN) * 0.7);
+    accounts.style.height = Math.min(DEFAULT, Math.max(MIN, target)) + 'px';
   };
 
   splitter.addEventListener('pointerdown', (e) => {
     dragging = true;
     startY = e.clientY;
     startH = accounts.getBoundingClientRect().height;
-    startActions = actions.getBoundingClientRect().height;
+    maxH = maxListHeight();
     splitter.classList.add('dragging');
     document.body.style.cursor = 'row-resize';
     document.body.style.userSelect = 'none';
@@ -528,7 +538,7 @@
 
   const onMove = (e) => {
     if (!dragging) return;
-    const h = clamp(startH + e.clientY - startY);
+    const h = Math.min(Math.max(startH + e.clientY - startY, MIN), maxH);
     accounts.style.height = h + 'px';
     tip.textContent = `列表高度 ${Math.round(h)}px`;
   };
@@ -549,8 +559,16 @@
   window.addEventListener('blur', stop);
 
   splitter.addEventListener('dblclick', () => {
-    accounts.style.height = DEFAULT + 'px';
+    fitToList();
   });
+
+  // 面板尺寸变化时重新贴合，避免按钮区被顶出可视区
+  window.addEventListener('resize', () => {
+    const h = Math.min(accounts.getBoundingClientRect().height, maxListHeight());
+    accounts.style.height = Math.max(MIN, h) + 'px';
+  });
+
+  fitToList();
 
   document.querySelectorAll('.acct').forEach((el) => {
     el.addEventListener('click', () => {
