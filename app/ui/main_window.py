@@ -103,7 +103,7 @@ class AccountDialog(QDialog):
 
         self._smart_text = QPlainTextEdit()
         self._smart_text.setPlaceholderText(
-            "例如：学号：24176044  密码：Abc@1234  姓名：张三"
+            "例如：学号：20240004  密码：Abc@1234  姓名：张三"
         )
         self._smart_text.setFixedHeight(72)
         self._smart_text.textChanged.connect(self._schedule_detect)

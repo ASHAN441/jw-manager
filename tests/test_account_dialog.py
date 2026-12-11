@@ -32,10 +32,10 @@ class AccountDialogTest(unittest.TestCase):
         dialog = AccountDialog(None, "添加账号")
         try:
             dialog._smart_text.setPlainText(
-                "学号：24176044\n密码：Xy7#kLm9\n姓名：张三"
+                "学号：20240004\n密码：Xy7#kLm9\n姓名：张三"
             )
             dialog._detect()
-            self.assertEqual(dialog._username.text(), "24176044")
+            self.assertEqual(dialog._username.text(), "20240004")
             self.assertEqual(dialog._password.text(), "Xy7#kLm9")
             self.assertEqual(dialog._nickname.text(), "张三")
             self.assertTrue(dialog._ok_button.isEnabled())
@@ -45,7 +45,7 @@ class AccountDialogTest(unittest.TestCase):
     def test_weak_password_disables_ok(self) -> None:
         dialog = AccountDialog(None, "添加账号")
         try:
-            dialog._username.setText("24176044")
+            dialog._username.setText("20240004")
             dialog._password.setText("abc12345")
             dialog._validate()
             self.assertFalse(dialog._ok_button.isEnabled())
@@ -72,7 +72,7 @@ class AccountDialogTest(unittest.TestCase):
             None,
             "添加账号",
             initial={
-                "username": "24176044",
+                "username": "20240004",
                 "password": "Abc@1234",
                 "nickname": "",
                 "notes": "",
@@ -83,8 +83,8 @@ class AccountDialogTest(unittest.TestCase):
             self.assertTrue(dialog._ok_button.isEnabled())
             dialog._accept()
             self.assertIsNotNone(dialog.result)
-            self.assertEqual(dialog.result["nickname"], "24176044")
-            self.assertEqual(dialog.result["username"], "24176044")
+            self.assertEqual(dialog.result["nickname"], "20240004")
+            self.assertEqual(dialog.result["username"], "20240004")
         finally:
             dialog.close()
 
@@ -93,7 +93,7 @@ class AccountDialogTest(unittest.TestCase):
             None,
             "编辑账号",
             initial={
-                "username": "24176044",
+                "username": "20240004",
                 "password": "old12345",
                 "nickname": "旧账号",
                 "notes": "",

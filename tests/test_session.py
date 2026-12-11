@@ -9,9 +9,9 @@ from app.session import account_initial, build_login_script
 
 class SessionHelpersTest(unittest.TestCase):
     def test_account_initial(self) -> None:
-        self.assertEqual(account_initial("张传山"), "张")
-        self.assertEqual(account_initial("ZQ"), "Z")
-        self.assertEqual(account_initial("24176013"), "13")
+        self.assertEqual(account_initial("张三"), "张")
+        self.assertEqual(account_initial("王五"), "王")
+        self.assertEqual(account_initial("20240003"), "03")
         self.assertEqual(account_initial(""), "?")
 
     def test_login_script_contains_credentials(self) -> None:

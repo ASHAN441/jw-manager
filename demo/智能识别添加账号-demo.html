@@ -230,9 +230,9 @@
     <div class="search">搜索昵称或用户名…</div>
     <div class="session-line"><span>已开会话 <b>2 / 5</b> · 独立 Cookie</span><span>全部登录</span></div>
     <div class="accounts">
-      <div class="account active"><div class="avatar">张</div><div class="meta"><b>张传山</b><span>24999186</span></div><span class="status">已登录</span></div>
-      <div class="account"><div class="avatar">Z</div><div class="meta"><b>ZQ</b><span>24999071</span></div><span class="status">未登录</span></div>
-      <div class="account"><div class="avatar">13</div><div class="meta"><b>24176013</b><span>24176013</span></div><span class="status">未登录</span></div>
+      <div class="account active"><div class="avatar">张</div><div class="meta"><b>张三</b><span>20240001</span></div><span class="status">已登录</span></div>
+      <div class="account"><div class="avatar">王</div><div class="meta"><b>王五</b><span>20240002</span></div><span class="status">未登录</span></div>
+      <div class="account"><div class="avatar">13</div><div class="meta"><b>20240003</b><span>20240003</span></div><span class="status">未登录</span></div>
     </div>
     <div class="side-gap"></div>
     <div class="side-hint">已登录会话会保留；关闭会话才清除 Cookie。每会话约 150–250MB，建议 ≤ 5 个。</div>
@@ -245,7 +245,7 @@
     <div class="side-btn orange">评教</div>
   </aside>
   <main class="main">
-    <div class="topbar"><div class="avatar">张</div><b>张传山</b><span>24999186</span><span class="chip">已登录</span><span class="chip">独立会话</span></div>
+    <div class="topbar"><div class="avatar">张</div><b>张三</b><span>20240001</span><span class="chip">已登录</span><span class="chip">独立会话</span></div>
     <div class="urlbar"><div class="fake-input">http://192.168.186.200/jwglxt/xtgl/login_slogin.html</div><div class="fake-input">当前页面地址</div></div>
     <div class="browser">多账号会话区域（demo 背景）</div>
   </main>
@@ -260,7 +260,7 @@
       <div class="dialog-body">
         <div class="smart-box">
           <div class="smart-title">粘贴一段账号信息 <span>自动识别学号 / 密码 / 昵称</span></div>
-          <textarea id="raw" placeholder="例如：24176044 Abc@1234 张三"></textarea>
+          <textarea id="raw" placeholder="例如：20240004 Abc@1234 张三"></textarea>
           <div class="smart-actions">
             <button class="btn primary small" id="detectBtn">识别</button>
             <button class="btn small" id="clearBtn">清空</button>
@@ -314,11 +314,11 @@
   'use strict';
 
   const SAMPLES = [
-    '张小明 24176044 Qwer!234',
-    '学号：24176044\n密码：Xy7#kLm9\n姓名：张三',
-    '24176044 Qwer!234',
-    '班级编号 20261234，学号 24176044，登录密码：Abc@123456，姓名：李四',
-    '24176044 abc12345'
+    '张小明 20240004 Qwer!234',
+    '学号：20240004\n密码：Xy7#kLm9\n姓名：张三',
+    '20240004 Qwer!234',
+    '班级编号 20261234，学号 20240004，登录密码：Abc@123456，姓名：李四',
+    '20240004 abc12345'
   ];
 
   const el = (id) => document.getElementById(id);

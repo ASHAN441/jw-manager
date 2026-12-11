@@ -393,17 +393,17 @@
     <div class="accounts" id="accounts">
       <div class="account" data-id="1">
         <div class="avatar">张</div>
-        <div class="meta"><b>张传山</b><span>24999186</span></div>
+        <div class="meta"><b>张三</b><span>20240001</span></div>
         <span class="status online">已登录</span>
       </div>
       <div class="account" data-id="2">
-        <div class="avatar">Z</div>
-        <div class="meta"><b>ZQ</b><span>24999071</span></div>
+        <div class="avatar">王</div>
+        <div class="meta"><b>王五</b><span>20240002</span></div>
         <span class="status offline">未登录</span>
       </div>
       <div class="account active" data-id="3">
         <div class="avatar">13</div>
-        <div class="meta"><b>24176013</b><span>24176013</span></div>
+        <div class="meta"><b>20240003</b><span>20240003</span></div>
         <span class="status running"><span class="spinner"></span>评教 42%</span>
       </div>
       <div class="add-account" id="addAccount">+ 添加账号</div>
@@ -437,8 +437,8 @@
     <div class="topbar">
       <div class="current-avatar" id="currentAvatar">13</div>
       <div class="current-meta">
-        <b id="currentName">24176013</b>
-        <span id="currentUser">24176013</span>
+        <b id="currentName">20240003</b>
+        <span id="currentUser">20240003</span>
       </div>
       <span class="chip running" id="currentStatus">评教 42%</span>
       <span class="chip">独立会话</span>
@@ -458,7 +458,7 @@
         <div class="portal-head">
           <div>
             <div class="eyebrow">教学管理信息服务平台</div>
-            <h2>欢迎，<span data-home-name>张传山</span></h2>
+            <h2>欢迎，<span data-home-name>张三</span></h2>
             <p>2026—2027 学年第一学期 · 学生</p>
           </div>
           <span class="portal-badge">已登录</span>
@@ -483,7 +483,7 @@
           <div class="login-card">
             <h2>教务系统登录</h2>
             <p class="login-sub">该账号尚未登录；登录后会保留独立会话</p>
-            <label>用户名<input readonly data-login-user value="ZQ"></label>
+            <label>用户名<input readonly data-login-user value="王五"></label>
             <label>密码<input readonly value="••••••••••"></label>
             <button class="btn primary">登录</button>
             <p class="login-note">演示：点击左侧「打开并登录」完成登录</p>
@@ -496,7 +496,7 @@
         <div class="eval-head">
           <div>
             <h2>学生评价</h2>
-            <p>可评价教学班：未评 <b>11</b> 门次 · <span data-eval-account>24176013</span></p>
+            <p>可评价教学班：未评 <b>11</b> 门次 · <span data-eval-account>20240003</span></p>
           </div>
           <span class="chip running" id="evalChip">评教运行中 42%</span>
         </div>
@@ -604,9 +604,9 @@
 
   const MAX_SESSIONS = 5;
   const accounts = [
-    { id: 1, name: '张传山', user: '24999186', state: 'online', task: null, progress: 0, page: 'home', courses: 8, pending: 0 },
-    { id: 2, name: 'ZQ', user: '24999071', state: 'offline', task: null, progress: 0, page: 'login', courses: 9, pending: 0 },
-    { id: 3, name: '24176013', user: '24176013', state: 'running', task: '评教', progress: 42, page: 'eval', courses: 11, pending: 11 },
+    { id: 1, name: '张三', user: '20240001', state: 'online', task: null, progress: 0, page: 'home', courses: 8, pending: 0 },
+    { id: 2, name: '王五', user: '20240002', state: 'offline', task: null, progress: 0, page: 'login', courses: 9, pending: 0 },
+    { id: 3, name: '20240003', user: '20240003', state: 'running', task: '评教', progress: 42, page: 'eval', courses: 11, pending: 11 },
   ];
   const timers = {};
   let activeId = 3;
@@ -1026,10 +1026,10 @@
     if (row) selectAccount(Number(row.dataset.taskAccount));
   });
 
-  // 初始状态：24176013 已在后台评教
+  // 初始状态：20240003 已在后台评教
   render();
   resumeTask(3);
-  setTimeout(() => toast('演示：24176013 正在后台评教，点左侧账号可切换'), 500);
+  setTimeout(() => toast('演示：20240003 正在后台评教，点左侧账号可切换'), 500);
 })();
 </script>
 </body>
