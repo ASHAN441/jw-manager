@@ -75,7 +75,13 @@ class AccountDialog(QDialog):
         "background:#fee2e2;color:#b91c1c;"
     )
 
-    def __init__(self, parent, title: str, initial: dict | None = None) -> None:
+    def __init__(
+        self,
+        parent,
+        title: str,
+        initial: dict | None = None,
+        existing_usernames: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setModal(True)
@@ -83,6 +89,7 @@ class AccountDialog(QDialog):
 
         initial = initial or {}
         self._initial_password = initial.get("password", "")
+        self._existing_usernames = existing_usernames or {}
 
         self._nickname = QLineEdit(initial.get("nickname", ""))
         self._username = QLineEdit(initial.get("username", ""))
@@ -330,6 +337,7 @@ class AccountDialog(QDialog):
         username = self._username.text().strip()
         password = self._password.text()
         id_ok = valid_student_id(username)
+        duplicate = username in self._existing_usernames
         checks = password_checks(password)
         pwd_ok = all(checks.values())
         unchanged = bool(self._initial_password) and password == self._initial_password
@@ -340,6 +348,16 @@ class AccountDialog(QDialog):
             self._set_hint(self._id_hint, "需要填写 8 位纯数字学号")
         elif not id_ok:
             self._set_hint(self._id_hint, "学号必须是 8 位纯数字", "bad")
+        elif duplicate:
+            existing_name = self._existing_usernames.get(username) or ""
+            if existing_name and existing_name != username:
+                self._set_hint(
+                    self._id_hint,
+                    f"该学号已存在：{existing_name}（{username}）",
+                    "bad",
+                )
+            else:
+                self._set_hint(self._id_hint, "该学号已存在，请勿重复添加", "bad")
         else:
             self._set_hint(self._id_hint, "✓ 8 位学号", "good")
 
@@ -402,6 +420,8 @@ class AccountDialog(QDialog):
             self._ok_button.setToolTip(
                 f"密码至少 {MIN_PASSWORD_LENGTH} 位，并包含大写、小写、数字和英文特殊字符"
             )
+        elif duplicate:
+            self._ok_button.setToolTip("该学号已存在，保存时会再次确认")
         else:
             self._ok_button.setToolTip("")
 
@@ -420,6 +440,23 @@ class AccountDialog(QDialog):
                 "小写字母、数字和英文特殊字符",
             )
             return
+        if username in self._existing_usernames:
+            existing_name = self._existing_usernames.get(username) or ""
+            label = (
+                existing_name
+                if existing_name and existing_name != username
+                else "已有账号"
+            )
+            answer = QMessageBox.question(
+                self,
+                "学号重复",
+                f"学号 {username} 之前已经添加过（昵称：{label}）。\n"
+                "仍要添加一个重复账号吗？",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
         nickname = self._nickname.text().strip() or username
         self.result = {
             "nickname": nickname,
@@ -1539,7 +1576,13 @@ class MainWindow(QMainWindow):
         self._store.set_setting("login_url", value or DEFAULT_LOGIN_URL)
 
     def _add_account(self) -> None:
-        dialog = AccountDialog(self, "添加账号")
+        existing = {
+            str(account["username"]): str(account["nickname"])
+            for account in self._store.list_accounts()
+        }
+        dialog = AccountDialog(
+            self, "添加账号", existing_usernames=existing
+        )
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result:
             self._store.add_account(**dialog.result)
             self._refresh_accounts()
@@ -1557,7 +1600,16 @@ class MainWindow(QMainWindow):
         except EncryptionError as exc:
             QMessageBox.critical(self, "错误", f"无法解密密码：{exc}")
             return
-        dialog = AccountDialog(self, "编辑账号", initial={**account, "password": password})
+        dialog = AccountDialog(
+            self,
+            "编辑账号",
+            initial={**account, "password": password},
+            existing_usernames={
+                str(item["username"]): str(item["nickname"])
+                for item in self._store.list_accounts()
+                if item["id"] != account_id
+            },
+        )
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result:
             self._store.update_account(account_id, **dialog.result)
             session = self._sessions.get(account_id)
@@ -1654,6 +1706,10 @@ class MainWindow(QMainWindow):
                     )
                     return
                 imported = 0
+                skipped = 0
+                existing = {
+                    str(item["username"]) for item in self._store.list_accounts()
+                }
                 for row in reader:
                     nickname = (row.get("nickname") or "").strip()
                     username = (row.get("username") or "").strip()
@@ -1661,13 +1717,20 @@ class MainWindow(QMainWindow):
                     notes = (row.get("notes") or "").strip()
                     if not nickname or not username or not password:
                         continue
+                    if username in existing:
+                        skipped += 1
+                        continue
                     self._store.add_account(nickname, username, password, notes)
+                    existing.add(username)
                     imported += 1
         except OSError as exc:
             QMessageBox.critical(self, "导入失败", str(exc))
             return
         self._refresh_accounts()
-        QMessageBox.information(self, "导入完成", f"成功导入 {imported} 个账号。")
+        message = f"成功导入 {imported} 个账号。"
+        if skipped:
+            message += f"\n跳过 {skipped} 个重复学号。"
+        QMessageBox.information(self, "导入完成", message)
 
     def _export_csv(self) -> None:
         path, _selected_filter = QFileDialog.getSaveFileName(
