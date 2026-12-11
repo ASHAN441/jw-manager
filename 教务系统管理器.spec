@@ -22,6 +22,7 @@ a = Analysis(
     binaries=[],
     datas=[
         ('app.ico', '.'),
+        ('assets/SmileySans-Oblique.ttf', '.'),
         ('assets/msyh.ttc', '.'),
         ('assets/msyhbd.ttc', '.'),
         ('app/userscripts/评教助手.user.js', 'app/userscripts'),

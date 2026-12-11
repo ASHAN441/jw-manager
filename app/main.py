@@ -12,10 +12,11 @@ from .runtime import prepare_chromium_flags
 prepare_chromium_flags()
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont, QFontDatabase, QIcon
+from PySide6.QtGui import QIcon
 from PySide6.QtWebEngineCore import QWebEngineProfile
 from PySide6.QtWidgets import QApplication
 
+from .fonts import UI_FONT_QSS, install_fonts
 from .meta import APP_NAME, APP_VERSION
 from .security import DpapiEncryptor
 from .storage import AccountStore
@@ -23,8 +24,9 @@ from .ui.main_window import MainWindow
 from .web import standard_user_agent
 
 
-STYLESHEET = """
-* { font-family: "Microsoft YaHei"; color: #1f2329; }
+STYLESHEET = (
+    f'* {{ font-family: {UI_FONT_QSS}; color: #1f2329; }}\n'
+    """
 QMainWindow { background: #f5f6f8; }
 QLineEdit, QComboBox {
     padding: 6px 8px;
@@ -126,6 +128,7 @@ QProgressBar#taskProgress {
 QProgressBar#taskProgress::chunk { background: #f59e0b; border-radius: 3px; }
 QProgressBar#taskProgress[kind="export"]::chunk { background: #16a34a; }
 """
+)
 
 
 def default_db_path() -> Path:
@@ -152,12 +155,8 @@ def _asset_dir() -> Path:
 
 
 def _setup_fonts(app: QApplication) -> None:
-    base = _asset_dir()
-    for name in ("msyh.ttc", "msyhbd.ttc"):
-        path = base / name
-        if path.exists():
-            QFontDatabase.addApplicationFont(str(path))
-    app.setFont(QFont("Microsoft YaHei", 10))
+    # 字体族与回退顺序集中在 app/fonts.py，界面各处只引用同一条声明。
+    install_fonts(app, _asset_dir())
 
 
 def main() -> None:
@@ -168,8 +167,8 @@ def main() -> None:
     profile = QWebEngineProfile.defaultProfile()
     profile.setHttpUserAgent(standard_user_agent(profile.httpUserAgent()))
     app.setStyle("Fusion")
-    app.setStyleSheet(STYLESHEET)
     _setup_fonts(app)
+    app.setStyleSheet(STYLESHEET)
     icon = icon_path()
     if icon.exists():
         app.setWindowIcon(QIcon(str(icon)))

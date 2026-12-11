@@ -128,7 +128,7 @@
     }
 
     // --- 2. UI 界面 ---
-    GM_addStyle(`#eval-panel { position: fixed; bottom: 20px; right: 20px; z-index: 9999; background: #222; color: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.5); font-family: sans-serif; } #eval-panel button { margin: 5px; padding: 6px 12px; cursor: pointer; border: none; border-radius: 4px; font-weight: bold; } #start-btn { background: #28a745; color: white; } #stop-btn { background: #dc3545; color: white; }`);
+    GM_addStyle(`#eval-panel { position: fixed; bottom: 20px; right: 20px; z-index: 9999; background: #222; color: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.5); font-family: "得意黑", "Smiley Sans", "Microsoft YaHei", sans-serif; } #eval-panel button { margin: 5px; padding: 6px 12px; cursor: pointer; border: none; border-radius: 4px; font-weight: bold; } #start-btn { background: #28a745; color: white; } #stop-btn { background: #dc3545; color: white; }`);
     
     const panel = document.createElement('div');
     panel.id = 'eval-panel';

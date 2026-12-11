@@ -11,8 +11,10 @@ data/
 # 导出的 PDF 等用户文件
 *.pdf
 
-# 本地字体资源（体积大，且为系统字体，不提交）
-assets/
+# 本地字体资源（微软雅黑体积大，且为系统字体，不提交）
+assets/*
+# 得意黑是界面专用字体，随包分发，必须提交
+!assets/SmileySans-Oblique.ttf
 
 # PyInstaller 构建产物
 build/
