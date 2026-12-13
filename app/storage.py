@@ -32,7 +32,8 @@ class AccountStore:
                 password_enc BLOB NOT NULL,
                 notes TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL,
-                last_used_at TEXT
+                last_used_at TEXT,
+                sort_index INTEGER NOT NULL DEFAULT 0
             );
 
             CREATE TABLE IF NOT EXISTS settings (
@@ -41,19 +42,48 @@ class AccountStore:
             );
             """
         )
+        self._migrate_sort_index()
         self._conn.commit()
+
+    def _migrate_sort_index(self) -> None:
+        """老库补 sort_index 列，并按原有 id 顺序初始化，避免升级后顺序错乱。"""
+        columns = {
+            row["name"]
+            for row in self._conn.execute("PRAGMA table_info(accounts)").fetchall()
+        }
+        if "sort_index" not in columns:
+            self._conn.execute(
+                "ALTER TABLE accounts ADD COLUMN sort_index INTEGER NOT NULL DEFAULT 0"
+            )
+        self._conn.execute(
+            "UPDATE accounts SET sort_index = id WHERE sort_index IS NULL OR sort_index = 0"
+        )
 
     def add_account(
         self, nickname: str, username: str, password: str, notes: str = ""
     ) -> int:
         encrypted = self._encryptor.encrypt(password.encode("utf-8"))
+        next_index = self._conn.execute(
+            "SELECT COALESCE(MAX(sort_index), 0) + 1 FROM accounts"
+        ).fetchone()[0]
         cursor = self._conn.execute(
-            "INSERT INTO accounts (nickname, username, password_enc, notes, created_at) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (nickname, username, encrypted, notes, _utcnow()),
+            "INSERT INTO accounts "
+            "(nickname, username, password_enc, notes, created_at, sort_index) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (nickname, username, encrypted, notes, _utcnow(), next_index),
         )
         self._conn.commit()
         return int(cursor.lastrowid)
+
+    def reorder_accounts(self, ordered_ids: list[int]) -> None:
+        """按给定 id 顺序重写 sort_index（只影响显示顺序，不动账号数据）。"""
+        if not ordered_ids:
+            return
+        with self._conn:
+            self._conn.executemany(
+                "UPDATE accounts SET sort_index = ? WHERE id = ?",
+                [(index + 1, account_id) for index, account_id in enumerate(ordered_ids)],
+            )
 
     def update_account(
         self,
@@ -90,8 +120,8 @@ class AccountStore:
 
     def list_accounts(self) -> list[dict]:
         rows = self._conn.execute(
-            "SELECT id, nickname, username, notes, created_at, last_used_at "
-            "FROM accounts ORDER BY id"
+            "SELECT id, nickname, username, notes, created_at, last_used_at, sort_index "
+            "FROM accounts ORDER BY sort_index, id"
         ).fetchall()
         return [dict(row) for row in rows]
 

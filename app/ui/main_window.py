@@ -6,8 +6,17 @@ import csv
 import html
 from pathlib import Path
 
-from PySide6.QtCore import QRegularExpression, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QCloseEvent, QDesktopServices, QRegularExpressionValidator
+from PySide6.QtCore import QRectF, QRegularExpression, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (
+    QCloseEvent,
+    QColor,
+    QDesktopServices,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QRegularExpressionValidator,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -17,6 +26,8 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QFrame,
+    QGraphicsDropShadowEffect,
+    QGraphicsOpacityEffect,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -57,6 +68,21 @@ from ..storage import AccountStore
 from ..web import DEFAULT_LOGIN_URL, SYSTEM_URLS, external_login_url
 
 MAX_SESSIONS = 5
+DRAG_THRESHOLD = 4
+HINT_TEXT = (
+    "已登录会话会保留；关闭会话才清除 Cookie。"
+    "每会话约 150–250MB，建议 ≤ 5 个。"
+    "按住账号行上下拖动可调整顺序。"
+)
+HINT_STYLE = (
+    "color:#6b7280;background:#f8fafc;border:1px solid #e6e8eb;"
+    "border-radius:7px;padding:6px 7px;font-size:9.5px;line-height:1.45;"
+)
+HINT_LOCKED_TEXT = "搜索状态下列表不能拖动排序，清空搜索框后可继续调整。"
+HINT_LOCKED_STYLE = (
+    "color:#c2410c;background:#fff1e8;border:1px solid #f3c3a6;"
+    "border-radius:7px;padding:6px 7px;font-size:9.5px;line-height:1.45;"
+)
 
 
 def close_all_prompt(count: int, busy: int) -> tuple[str, bool]:
@@ -562,6 +588,232 @@ class AccountRow(QWidget):
         )
 
 
+class DragGhost(QFrame):
+    """拖动时跟随鼠标的半透明行影，带阴影，不接收鼠标事件。"""
+
+    def __init__(self, source: QWidget, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setObjectName("dragGhost")
+        self.setStyleSheet("#dragGhost { background: transparent; }")
+
+        shadow = QGraphicsDropShadowEffect(self)
+        shadow.setBlurRadius(26)
+        shadow.setOffset(0, 10)
+        shadow.setColor(QColor(15, 23, 42, 70))
+        self.setGraphicsEffect(shadow)
+
+        pixmap = source.grab()
+        ratio = pixmap.devicePixelRatio() or 1.0
+        size = QSize(round(pixmap.width() / ratio), round(pixmap.height() / ratio))
+        translucent = QPixmap(pixmap.size())
+        translucent.setDevicePixelRatio(ratio)
+        translucent.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(translucent)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        # 圆角裁切 + 描边，让浮起行像一张抬起来的卡片
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(1, 1, size.width() - 2, size.height() - 2), 9, 9)
+        painter.setClipPath(path)
+        painter.setOpacity(0.97)
+        painter.drawPixmap(0, 0, pixmap)
+        painter.setClipping(False)
+        painter.setPen(QPen(QColor("#b9d0f8"), 1))
+        painter.drawPath(path)
+        painter.end()
+
+        self._label = QLabel(self)
+        self._label.setPixmap(translucent)
+        self._label.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
+        )
+        self.resize(size)
+        self._label.resize(size)
+        self.move(0, 0)
+        self.show()
+
+
+class AccountListWidget(QListWidget):
+    """支持拖动排序的账号列表：浮起行跟随鼠标，蓝色插入线标记落点。"""
+
+    order_changed = Signal(list)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._drag_enabled = True
+        self._press_row = -1
+        self._press_y = 0.0
+        self._grab_offset = 0.0
+        self._dragging = False
+        self._cancelled = False
+        self._from_row = -1
+        self._ghost: DragGhost | None = None
+        self._line: QFrame | None = None
+        self._dimmed: tuple[QWidget, QGraphicsOpacityEffect] | None = None
+        self.setDragDropMode(QAbstractItemView.DragDropMode.NoDragDrop)
+        self.setDragEnabled(False)
+
+    # ---------------------------------------------------------------- 外部接口
+    def set_drag_enabled(self, enabled: bool) -> None:
+        self._drag_enabled = bool(enabled)
+        if not self._drag_enabled:
+            self._finish_drag()
+
+    def account_ids(self) -> list[int]:
+        return [
+            int(self.item(row).data(Qt.ItemDataRole.UserRole))
+            for row in range(self.count())
+        ]
+
+    def insert_position(self, y: float) -> int:
+        """y 落在第 row 行中线之上，就插到 row 之前；越过最后一行返回 count。"""
+        for row in range(self.count()):
+            if y < self.visualItemRect(self.item(row)).center().y():
+                return row
+        return self.count()
+
+    # ---------------------------------------------------------------- 拖动流程
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        super().mousePressEvent(event)
+        if event.button() == Qt.MouseButton.LeftButton:
+            pos = event.position()
+            item = self.itemAt(pos.toPoint())
+            self._press_row = self.row(item) if item is not None else -1
+            self._press_y = pos.y()
+            rect = (
+                self.visualItemRect(item) if item is not None else None
+            )
+            self._grab_offset = pos.y() - rect.top() if rect is not None else 0.0
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        can_drag = (
+            self._drag_enabled
+            and self._press_row >= 0
+            and event.buttons() & Qt.MouseButton.LeftButton
+        )
+        if not can_drag:
+            super().mouseMoveEvent(event)
+            return
+        if not self._dragging:
+            if abs(event.position().y() - self._press_y) < DRAG_THRESHOLD:
+                return
+            self._start_drag(self._press_row)
+        self._auto_scroll(event.position().y())
+        self._move_drag(event.position().y())
+        event.accept()
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if self._dragging:
+            original = self.account_ids()
+            from_row = self._from_row
+            target = self.insert_position(event.position().y())
+            cancelled = self._cancelled
+            outside = not self.viewport().rect().contains(event.position().toPoint())
+            self._finish_drag()
+            self._press_row = -1
+            event.accept()
+            if cancelled or outside:
+                return
+            order = _reordered_ids(original, from_row, target)
+            if order is not None:
+                self.order_changed.emit(order)
+            return
+        self._press_row = -1
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() == Qt.Key.Key_Escape and self._dragging:
+            self._cancelled = True
+            self._finish_drag()
+            # 取消后按下的行作废，后续鼠标移动不会再起拖
+            self._press_row = -1
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._finish_drag()
+
+    def _start_drag(self, row: int) -> None:
+        widget = self.itemWidget(self.item(row))
+        if widget is None:
+            return
+        self._dragging = True
+        self._from_row = row
+        self.setCursor(Qt.CursorShape.ClosedHandCursor)
+
+        self._ghost = DragGhost(widget, self.viewport())
+
+        effect = QGraphicsOpacityEffect(self)
+        effect.setOpacity(0.45)
+        widget.setGraphicsEffect(effect)
+        self._dimmed = (widget, effect)
+
+        line = QFrame(self.viewport())
+        line.setObjectName("dropLine")
+        line.setStyleSheet("QFrame#dropLine { background:#2563eb; border-radius:1px; }")
+        line.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        line.resize(max(40, self.viewport().width() - 10), 2)
+        line.show()
+        self._line = line
+
+    def _move_drag(self, y: float) -> None:
+        if self._ghost is not None:
+            top = y - self._grab_offset
+            top = max(-self._grab_offset + 2, min(top, self.viewport().height() - 4))
+            self._ghost.move(0, int(top))
+        if self._line is not None:
+            target = self.insert_position(y)
+            if target >= self.count():
+                rect = self.visualItemRect(self.item(self.count() - 1))
+                line_y = rect.bottom() + 1
+            else:
+                line_y = self.visualItemRect(self.item(target)).top() - 1
+            self._line.move(5, int(line_y))
+            self._line.raise_()
+
+    def _auto_scroll(self, y: float) -> None:
+        bar = self.verticalScrollBar()
+        if bar.maximum() <= bar.minimum():
+            return
+        if y < 16:
+            bar.setValue(bar.value() - 8)
+        elif y > self.viewport().height() - 16:
+            bar.setValue(bar.value() + 8)
+
+    def _finish_drag(self) -> None:
+        if self._ghost is not None:
+            self._ghost.deleteLater()
+            self._ghost = None
+        if self._line is not None:
+            self._line.deleteLater()
+            self._line = None
+        if self._dimmed is not None:
+            widget, _effect = self._dimmed
+            widget.setGraphicsEffect(None)
+            self._dimmed = None
+        if self._dragging:
+            self.unsetCursor()
+        self._dragging = False
+        self._cancelled = False
+        self._from_row = -1
+
+
+def _reordered_ids(
+    original: list[int], from_row: int, target: int
+) -> list[int] | None:
+    """按「把 from_row 插到 target 位置」算出新顺序；没有变化返回 None。"""
+    if from_row < 0 or from_row >= len(original):
+        return None
+    order = list(original)
+    moved = order.pop(from_row)
+    index = target if target <= from_row else target - 1
+    index = max(0, min(index, len(order)))
+    order.insert(index, moved)
+    return None if order == original else order
+
+
 class MainWindow(QMainWindow):
     def __init__(self, store: AccountStore) -> None:
         super().__init__()
@@ -623,31 +875,29 @@ class MainWindow(QMainWindow):
         session_line.addWidget(self._login_all_button)
         side.addLayout(session_line)
 
-        self._account_list = QListWidget()
+        self._account_list = AccountListWidget()
         self._account_list.setFixedHeight(300)
         self._account_list.setSpacing(3)
         self._account_list.setSelectionMode(
             QAbstractItemView.SelectionMode.SingleSelection
         )
+        self._account_list.setObjectName("accountList")
         self._account_list.setStyleSheet(
-            "QListWidget { border:1px solid #e6e8eb; border-radius:8px; background:#ffffff; }"
-            "QListWidget::item { padding:0px; margin:0px; border:none; }"
-            "QListWidget::item:selected { background:transparent; }"
+            "QListWidget#accountList { border:1px solid #e6e8eb; border-radius:8px;"
+            " background:#ffffff; }"
+            "QListWidget#accountList::item { padding:0px; margin:0px; border:none; }"
+            "QListWidget#accountList::item:selected { background:transparent; }"
         )
         self._account_list.itemClicked.connect(self._on_account_clicked)
+        self._account_list.order_changed.connect(self._apply_account_order)
         side.addWidget(self._account_list)
+
         side.addStretch(1)
 
-        hint = QLabel(
-            "已登录会话会保留；关闭会话才清除 Cookie。"
-            "每会话约 150–250MB，建议 ≤ 5 个。"
-        )
-        hint.setWordWrap(True)
-        hint.setStyleSheet(
-            "color:#6b7280;background:#f8fafc;border:1px solid #e6e8eb;"
-            "border-radius:7px;padding:6px 7px;font-size:9.5px;line-height:1.45;"
-        )
-        side.addWidget(hint)
+        self._hint_label = QLabel(HINT_TEXT)
+        self._hint_label.setWordWrap(True)
+        self._hint_label.setStyleSheet(HINT_STYLE)
+        side.addWidget(self._hint_label)
 
         login_row = QHBoxLayout()
         login_row.setSpacing(6)
@@ -1036,7 +1286,22 @@ class MainWindow(QMainWindow):
                     self._account_list.setCurrentItem(item)
         finally:
             self._account_list.blockSignals(False)
+        self._apply_hint(locked=bool(query))
+        self._account_list.set_drag_enabled(not query)
         self._refresh_session_count()
+
+    def _apply_hint(self, locked: bool) -> None:
+        """搜索时把底部提示换成橙色锁定说明，不额外占高度。"""
+        self._hint_label.setText(HINT_LOCKED_TEXT if locked else HINT_TEXT)
+        self._hint_label.setStyleSheet(
+            HINT_LOCKED_STYLE if locked else HINT_STYLE
+        )
+
+    def _apply_account_order(self, ordered_ids: list[int]) -> None:
+        """拖动松手后把新顺序写库并重建列表，会话与任务都不受影响。"""
+        self._store.reorder_accounts(ordered_ids)
+        self._refresh_accounts()
+        self._show_toast("账号顺序已保存")
 
     def _update_row(self, account_id: int) -> None:
         row = self._rows.get(account_id)
