@@ -119,7 +119,8 @@ nickname,username,password,notes
 
 ## 数据与安全
 
-- 账号数据保存在项目下的 `data/accounts.db`（SQLite），该目录已被 `.gitignore` 排除，不会提交到版本库。
+- 账号数据保存在程序目录下的 `data/accounts.db`（SQLite），该目录已被 `.gitignore` 排除，不会提交到版本库；发布包里**不含** `data` 目录，首次运行自动创建，不会覆盖已有的账号库。
+- 升级到新版本只需替换程序文件、保留 `data` 目录；新版首次启动会自动升级数据库（新增分组表与分组字段，账号全部落入「未分组」）。
 - 密码使用 Windows DPAPI 以当前 Windows 用户为作用域加密，只有登录到同一个 Windows 账户时才能解密。
 - 每个账号的浏览器会话使用独立临时 Profile，Cookie 只存在内存中，关闭会话或退出软件后清除。
 - 出于安全考虑，导出 CSV 不会包含密码。
