@@ -73,6 +73,20 @@ QPushButton#eval {
     padding: 9px 12px;
 }
 QPushButton#eval:hover { background: #9a3412; }
+QPushButton#danger {
+    background: #ffffff;
+    color: #b91c1c;
+    border: 1px solid #f0c6c6;
+    font-weight: 600;
+    padding: 9px 12px;
+}
+QPushButton#danger:hover { background: #fef2f2; border-color: #e0a3a3; }
+QPushButton#danger:pressed { background: #fde8e8; }
+QPushButton#danger:disabled {
+    color: #9ca3af;
+    border: 1px solid #d1d5db;
+    background: #eef0f3;
+}
 QComboBox { padding: 6px 10px; }
 QPushButton:disabled { color: #9ca3af; }
 QFrame#sessionHeader { background: #ffffff; border-bottom: 1px solid #e6e8eb; }
@@ -97,15 +111,6 @@ QPushButton#linkButton {
 }
 QPushButton#linkButton:hover { color: #1d4ed8; }
 QPushButton#linkButton:disabled { color: #9ca3af; }
-QPushButton#linkDanger {
-    border: none;
-    background: transparent;
-    color: #b91c1c;
-    font-size: 10.5px;
-    padding: 0;
-}
-QPushButton#linkDanger:hover { color: #991b1b; }
-QPushButton#linkDanger:disabled { color: #9ca3af; }
 QPushButton#closeSession { font-size: 10.5px; padding: 2px 8px; }
 QFrame#taskBar { background: #ffffff; border-top: 1px solid #e6e8eb; }
 QFrame#taskRow { background: #fafbfc; border: 1px solid #eef0f3; border-radius: 6px; }

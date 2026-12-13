@@ -60,12 +60,11 @@ MAX_SESSIONS = 5
 
 
 def close_all_prompt(count: int, busy: int) -> tuple[str, bool]:
-    """返回「关闭全部会话」确认框的文案，以及是否按警告样式处理。"""
+    """返回「批量关闭会话」确认框的文案，以及是否按警告样式处理。"""
     text = f"将关闭 {count} 个会话并清除 Cookie，账号会保留。"
     if busy:
         text += f"\n\n其中 {busy} 个正在运行任务，关闭会同时停止。"
     return text, busy > 0
-
 
 
 class AccountDialog(QDialog):
@@ -620,14 +619,8 @@ class MainWindow(QMainWindow):
         self._login_all_button.setObjectName("linkButton")
         self._login_all_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._login_all_button.clicked.connect(self._login_all)
-        self._close_all_button = QPushButton("全部关闭")
-        self._close_all_button.setObjectName("linkDanger")
-        self._close_all_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._close_all_button.setToolTip("一次关闭所有已打开的会话并清除 Cookie")
-        self._close_all_button.clicked.connect(self._close_all_sessions)
         session_line.addWidget(self._session_count, 1)
         session_line.addWidget(self._login_all_button)
-        session_line.addWidget(self._close_all_button)
         side.addLayout(session_line)
 
         self._account_list = QListWidget()
@@ -717,6 +710,15 @@ class MainWindow(QMainWindow):
         )
         self._batch_eval_button.clicked.connect(self._batch_evaluate)
         side.addWidget(self._batch_eval_button)
+
+        self._close_all_button = QPushButton("批量关闭会话")
+        self._close_all_button.setObjectName("danger")
+        self._close_all_button.setFixedHeight(28)
+        self._close_all_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._close_all_button.setToolTip("一次关闭所有已打开的会话并清除 Cookie，账号与密码保留")
+        self._close_all_button.setEnabled(False)
+        self._close_all_button.clicked.connect(self._close_all_sessions)
+        side.addWidget(self._close_all_button)
 
         self._about_button = QPushButton("关于")
         self._about_button.setFixedHeight(26)
@@ -1052,6 +1054,7 @@ class MainWindow(QMainWindow):
         self._session_count.setText(
             f"已开会话 {count} / {MAX_SESSIONS} · 独立 Cookie"
         )
+        self._close_all_button.setEnabled(count > 0)
         offline = self._offline_account_ids()
         if self._batch_login_active:
             self._login_all_button.setText("登录中…")
@@ -1059,7 +1062,6 @@ class MainWindow(QMainWindow):
         else:
             self._login_all_button.setText("全部登录" if offline else "全部已登录")
             self._login_all_button.setEnabled(bool(offline))
-        self._close_all_button.setEnabled(count > 0)
 
     def _offline_account_ids(self) -> list[int]:
         result: list[int] = []
@@ -1349,10 +1351,14 @@ class MainWindow(QMainWindow):
         for index, session in enumerate(targets):
             QTimer.singleShot(
                 index * 400,
-                lambda s=session: s.start_evaluation(
-                    auto_start=True, quiet=True
-                ),
+                lambda s=session: self._start_batch_eval_session(s),
             )
+
+    def _start_batch_eval_session(self, session: AccountSession) -> None:
+        """延迟启动评教前确认会话还在，避免关闭全部会话后操作已销毁的视图。"""
+        if self._sessions.get(session.account_id) is not session:
+            return
+        session.start_evaluation(auto_start=True, quiet=True)
 
     # ------------------------------------------------------------------ 会话信号
     def _on_session_state_changed(self, account_id: int) -> None:
@@ -1559,18 +1565,18 @@ class MainWindow(QMainWindow):
         self._show_toast("会话已关闭，Cookie 已清除")
 
     def _close_all_sessions(self) -> None:
-        sessions = list(self._sessions.values())
-        if not sessions:
+        count = len(self._sessions)
+        if not count:
             self._show_toast("当前没有打开的会话")
             return
-        busy = sum(1 for session in sessions if session.is_busy)
-        message, warned = close_all_prompt(len(sessions), busy)
+        busy = sum(1 for session in self._sessions.values() if session.is_busy)
+        text, warning = close_all_prompt(count, busy)
         box = QMessageBox(self)
-        box.setWindowTitle("关闭全部会话？")
+        box.setWindowTitle("批量关闭会话？")
         box.setIcon(
-            QMessageBox.Icon.Warning if warned else QMessageBox.Icon.Question
+            QMessageBox.Icon.Warning if warning else QMessageBox.Icon.Question
         )
-        box.setText(message)
+        box.setText(text)
         box.setStandardButtons(
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
@@ -1579,25 +1585,23 @@ class MainWindow(QMainWindow):
         box.setDefaultButton(QMessageBox.StandardButton.No)
         if box.exec() != QMessageBox.StandardButton.Yes:
             return
-        count = len(sessions)
-        # 批量登录/评教依赖会话继续存在，先收掉队列再销毁会话，避免事后重建。
+
+        # 先打断批量队列，避免关闭后又被自动重建会话。
         self._batch_login_active = False
         self._batch_login_queue.clear()
         self._batch_login_current_id = None
-        self._batch_login_results = []
         self._batch_eval_active = False
-        for session in sessions:
+
+        for account_id in list(self._sessions):
+            session = self._sessions.pop(account_id)
             self._stack.removeWidget(session.view)
             session.close()
-            self._sessions.pop(session.account_id, None)
         self._active_account_id = None
-        self._store.set_active_account_id(None)
         self._stack.setCurrentWidget(self._welcome)
+        self._page_url.clear()
         self._refresh_accounts()
         self._refresh_header()
-        self._refresh_page_url()
         self._refresh_taskbar()
-        self._refresh_session_count()
         self._select_active_item()
         self._show_toast(f"已关闭 {count} 个会话，Cookie 已清除")
 
