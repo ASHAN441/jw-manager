@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>教务系统管理器 · 账号列表拖动排序 Demo</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --line: #e6e8eb;
+    --text: #1f2329;
+    --muted: #6b7280;
+    --faint: #9ca3af;
+    --primary: #2563eb;
+    --primary-dark: #1d4ed8;
+    --green: #16a34a;
+    --orange: #c2410c;
+    --orange-soft: #fff1e8;
+    --orange-line: #f3c3a6;
+    --green-soft: #e9f7ef;
+    --blue-soft: #e0ebff;
+    --danger: #b91c1c;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: #dfe3e8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text);
+    font-family: "得意黑", "Smiley Sans", "Microsoft YaHei", "SimHei", sans-serif;
+  }
+  button, input { font-family: inherit; color: inherit; }
+  .window {
+    width: min(1200px, calc(100vw - 48px));
+    height: min(800px, calc(100vh - 48px));
+    min-height: 640px;
+    background: var(--bg);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    box-shadow: 0 24px 70px rgba(15, 23, 42, .28);
+  }
+
+  /* ---------- 左侧栏 ---------- */
+  .sidebar {
+    width: 340px;
+    flex: 0 0 340px;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    padding: 10px 10px 8px;
+    gap: 6px;
+    min-height: 0;
+    position: relative;
+  }
+  .search {
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+    font-size: 11px;
+    outline: none;
+    flex: 0 0 auto;
+  }
+  .search:focus { border-color: #b9cdfb; }
+  .search::placeholder { color: var(--faint); }
+
+  .session-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 9.5px;
+    color: var(--muted);
+    padding: 0 2px;
+    flex: 0 0 auto;
+  }
+  .link {
+    border: none;
+    background: transparent;
+    color: var(--primary);
+    font-size: 10px;
+    padding: 0;
+    cursor: pointer;
+  }
+  .link:hover { color: var(--primary-dark); text-decoration: underline; }
+  .link.danger { color: var(--danger); font-size: 9.5px; }
+
+  /* ---------- 账号列表 ---------- */
+  .accounts {
+    height: 300px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff;
+    overflow-y: auto;
+    flex: 0 0 auto;
+    position: relative;
+    touch-action: none;
+  }
+  .accounts::-webkit-scrollbar { width: 6px; }
+  .accounts::-webkit-scrollbar-thumb { background: #dfe3e8; border-radius: 3px; }
+
+  .acct {
+    height: 52px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 9px;
+    border-bottom: 1px solid #f2f4f7;
+    cursor: pointer;
+    user-select: none;
+    background: #fff;
+    position: relative;
+  }
+  .acct:last-child { border-bottom: none; }
+  .acct:hover { background: #f8fbff; }
+  .acct.active { background: var(--green-soft); }
+  .acct.active:hover { background: #e3f4ea; }
+
+  .acct.dragging {
+    position: absolute;
+    z-index: 30;
+    background: #fff;
+    border: 1px solid #b9d0f8;
+    border-bottom: 1px solid #b9d0f8;
+    border-radius: 9px;
+    box-shadow: 0 12px 26px rgba(15, 23, 42, .22), 0 2px 6px rgba(15, 23, 42, .12);
+    cursor: grabbing;
+    opacity: .72;
+    pointer-events: none;
+  }
+  .accounts.dragging { cursor: grabbing; }
+
+  .ph {
+    height: 52px;
+    border-radius: 8px;
+    background: #f2f7ff;
+    position: relative;
+    flex: 0 0 auto;
+    pointer-events: none;
+  }
+  .ph i {
+    position: absolute;
+    left: 4px; right: 4px; top: 50%;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--primary);
+    transform: translateY(-1px);
+    z-index: 45;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
+  }
+
+  .avatar {
+    width: 30px; height: 30px;
+    border-radius: 15px;
+    background: var(--blue-soft);
+    color: var(--primary-dark);
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 600;
+    flex: 0 0 auto;
+  }
+  .acct.active .avatar { background: #d8f0e2; color: #15803d; }
+  .acct-meta { min-width: 0; flex: 1; }
+  .acct-name {
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .acct-id { font-size: 9.5px; color: var(--muted); margin-top: 1px; }
+  .chip {
+    font-size: 9px;
+    padding: 2px 6px;
+    border-radius: 9px;
+    background: #f3f4f6;
+    color: var(--muted);
+    flex: 0 0 auto;
+  }
+  .chip.online { background: var(--green-soft); color: #15803d; }
+  .chip.running { background: var(--orange-soft); color: var(--orange); }
+  .chip.logging { background: var(--blue-soft); color: var(--primary-dark); }
+  .grip {
+    width: 10px; height: 14px;
+    flex: 0 0 auto;
+    background-image: radial-gradient(#cfd6df 1px, transparent 1.4px);
+    background-size: 5px 5px;
+    opacity: 0;
+    transition: opacity .12s;
+  }
+  .acct:hover .grip { opacity: 1; }
+  .accounts.locked { cursor: not-allowed; }
+  .accounts.locked .acct { cursor: not-allowed; }
+  .accounts.locked .acct:hover { background: #fff; }
+  .accounts.locked .acct.active:hover { background: var(--green-soft); }
+  .accounts.locked .acct:hover .grip { opacity: 0; }
+  .lockbar {
+    display: none;
+    font-size: 9.5px;
+    color: var(--orange);
+    background: var(--orange-soft);
+    border: 1px solid var(--orange-line);
+    border-radius: 6px;
+    padding: 4px 7px;
+    margin-top: -2px;
+  }
+  .lockbar.show { display: block; }
+
+  .spacer { flex: 1 1 auto; min-height: 0; }
+
+  .hint {
+    background: #f8fafc;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 5px 7px;
+    font-size: 9.5px;
+    line-height: 1.45;
+    color: var(--muted);
+  }
+
+  .btn {
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+    font-size: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn:hover { background: #f3f4f6; }
+  .btn.primary { background: var(--primary); border-color: transparent; color: #fff; font-weight: 600; }
+  .btn.export { background: var(--green); border-color: transparent; color: #fff; font-weight: 600; }
+  .btn.eval { background: var(--orange); border-color: transparent; color: #fff; font-weight: 600; }
+  .btn.batch {
+    background: var(--orange-soft); border-color: var(--orange-line);
+    color: var(--orange); font-weight: 600;
+  }
+  .btn.danger {
+    background: #fff; border-color: #f0c6c6; color: var(--danger); font-weight: 600;
+  }
+  .row { display: flex; gap: 6px; }
+  .row > .g3 { flex: 3; }
+  .row > .g2 { flex: 2; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+
+  .toast {
+    position: absolute;
+    left: 50%;
+    bottom: 118px;
+    transform: translate(-50%, 8px);
+    background: #1f2329;
+    color: #fff;
+    font-size: 10.5px;
+    padding: 6px 11px;
+    border-radius: 7px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .18s, transform .18s;
+    max-width: 300px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    z-index: 40;
+  }
+  .toast.show { opacity: .96; transform: translate(-50%, 0); }
+
+  /* ---------- 右侧说明 ---------- */
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .topbar {
+    height: 54px;
+    background: #fff;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 12px;
+    flex: 0 0 auto;
+  }
+  .topbar .avatar { width: 34px; height: 34px; border-radius: 17px; font-size: 12px; }
+  .topbar .who { display: flex; flex-direction: column; gap: 1px; }
+  .topbar .who b { font-size: 14px; font-weight: 600; }
+  .topbar .who span { font-size: 10.5px; color: var(--muted); }
+  .topbar .chip { font-size: 10px; padding: 3px 8px; }
+  .topbar .btn { margin-left: auto; min-height: 28px; font-size: 10.5px; }
+
+  .doc { padding: 22px 26px; overflow-y: auto; }
+  .doc h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  .doc .sub { font-size: 11.5px; color: var(--muted); margin-bottom: 16px; }
+  .card {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+  }
+  .card h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; display: flex; align-items: center; gap: 7px; }
+  .idx {
+    width: 18px; height: 18px; border-radius: 9px;
+    background: var(--blue-soft); color: var(--primary-dark);
+    font-size: 10px; display: grid; place-items: center; flex: 0 0 auto;
+  }
+  .card p { font-size: 11.5px; line-height: 1.75; color: #374151; margin: 0 0 8px; }
+  .card p:last-child { margin-bottom: 0; }
+  code {
+    font-family: Consolas, "SFMono-Regular", monospace;
+    font-size: 10.5px;
+    background: #f3f4f6;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+  .rules li { font-size: 11.5px; line-height: 1.6; color: #374151; display: flex; gap: 8px; }
+  .rules li b { font-weight: 600; color: var(--text); }
+  .rules .dot { width: 5px; height: 5px; border-radius: 3px; background: #c7cfd9; margin-top: 8px; flex: 0 0 auto; }
+  .kbd {
+    font-size: 9.5px; color: var(--faint);
+    border: 1px solid var(--line); border-bottom-width: 2px;
+    border-radius: 4px; padding: 0 4px;
+  }
+  .orderline { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 2px 0 10px; }
+  .pill {
+    font-size: 10.5px;
+    background: #f3f4f6;
+    border-radius: 11px;
+    padding: 3px 9px;
+    color: #374151;
+  }
+  .pill.active { background: var(--green-soft); color: #15803d; font-weight: 600; }
+  .arrow { color: var(--faint); font-size: 10px; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 10px; }
+  .legend div { font-size: 10.5px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .swatch { width: 26px; height: 16px; border-radius: 4px; flex: 0 0 auto; }
+  .swatch.ghost { background: rgba(255,255,255,.72); border: 1px solid #b9d0f8; box-shadow: 0 6px 12px rgba(15,23,42,.18); }
+  .swatch.slot { background: #f2f7ff; position: relative; }
+  .swatch.slot::before { content: ""; position: absolute; left: 3px; right: 3px; top: 7px; height: 2px; background: var(--primary); border-radius: 1px; }
+</style>
+</head>
+<body>
+<div class="window">
+
+  <aside class="sidebar">
+    <input class="search" id="search" placeholder="搜索昵称或用户名…">
+    <div class="session-line">
+      <span id="sessionCount">已开会话 3 / 5 · 独立 Cookie</span>
+      <button class="link">全部登录</button>
+    </div>
+
+    <div class="accounts" id="accounts">
+      <div class="acct active" data-name="张传山" data-id="2023123456" data-chip="online" data-initial="张">
+        <span class="grip"></span>
+        <div class="avatar">张</div>
+        <div class="acct-meta">
+          <div class="acct-name">张传山</div>
+          <div class="acct-id">2023123456</div>
+        </div>
+        <span class="chip online">已登录</span>
+      </div>
+      <div class="acct" data-name="李雷" data-id="2023987654" data-chip="offline" data-initial="李">
+        <span class="grip"></span>
+        <div class="avatar">李</div>
+        <div class="acct-meta">
+          <div class="acct-name">李雷</div>
+          <div class="acct-id">2023987654</div>
+        </div>
+        <span class="chip">未登录</span>
+      </div>
+      <div class="acct" data-name="韩梅梅" data-id="2023556677" data-chip="running" data-initial="韩">
+        <span class="grip"></span>
+        <div class="avatar">韩</div>
+        <div class="acct-meta">
+          <div class="acct-name">韩梅梅</div>
+          <div class="acct-id">2023556677</div>
+        </div>
+        <span class="chip running">评教中</span>
+      </div>
+      <div class="acct" data-name="王老师（教务）" data-id="2023001122" data-chip="online" data-initial="王">
+        <span class="grip"></span>
+        <div class="avatar">王</div>
+        <div class="acct-meta">
+          <div class="acct-name">王老师（教务）</div>
+          <div class="acct-id">2023001122</div>
+        </div>
+        <span class="chip online">已登录</span>
+      </div>
+      <div class="acct" data-name="赵敏" data-id="2024010088" data-chip="logging" data-initial="赵">
+        <span class="grip"></span>
+        <div class="avatar">赵</div>
+        <div class="acct-meta">
+          <div class="acct-name">赵敏</div>
+          <div class="acct-id">2024010088</div>
+        </div>
+        <span class="chip logging">登录中</span>
+      </div>
+      <div class="acct" data-name="孙悦" data-id="2024020776" data-chip="offline" data-initial="孙">
+        <span class="grip"></span>
+        <div class="avatar">孙</div>
+        <div class="acct-meta">
+          <div class="acct-name">孙悦</div>
+          <div class="acct-id">2024020776</div>
+        </div>
+        <span class="chip">未登录</span>
+      </div>
+    </div>
+    <div class="lockbar" id="lockbar">搜索状态下暂不支持拖动排序，清空搜索框即可调整顺序。</div>
+
+    <div class="spacer"></div>
+
+    <div class="hint">按住某行向上/向下拖动即可调整顺序，松手后立即生效并保存。单击仍然是切换账号。</div>
+
+    <div class="row">
+      <button class="btn primary g3">打开并登录</button>
+      <button class="btn g2">浏览器登录</button>
+    </div>
+    <div class="grid3">
+      <button class="btn">复制用户名</button>
+      <button class="btn">复制密码</button>
+      <button class="btn">添加</button>
+      <button class="btn">编辑</button>
+      <button class="btn">删除</button>
+      <button class="btn">导入 CSV</button>
+    </div>
+    <button class="btn export">导出课表</button>
+    <button class="btn eval">评教</button>
+    <button class="btn batch">批量评教（已登录账号）</button>
+    <button class="btn danger">批量关闭会话</button>
+    <button class="btn">关于</button>
+
+    <div class="toast" id="toast"></div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div class="avatar" id="topAvatar">张</div>
+      <div class="who">
+        <b id="topName">张传山</b>
+        <span id="topId">2023123456</span>
+      </div>
+      <span class="chip online">已登录</span>
+      <span class="chip">独立会话</span>
+      <button class="btn">关闭会话</button>
+    </div>
+
+    <div class="doc">
+      <h1>账号列表拖动排序</h1>
+      <div class="sub">拖一下左边列表里的账号试试：行会浮起，蓝色插入线指示落点，松手后顺序立即保存。</div>
+
+      <div class="card">
+        <h2><span class="idx">1</span>手势判定</h2>
+        <ul class="rules">
+          <li><span class="dot"></span><div><b>点击 ≠ 拖动</b>：按下后移动超过 <code>4px</code> 才进入拖动；不足 4px 松手仍然是原来的「切换账号」。</div></li>
+          <li><span class="dot"></span><div><b>整行都能拖</b>：不需要抓某个手柄，按住头像、名字或空白处都可以；鼠标移上去右侧会出现 <code>⋮⋮</code> 暗示可拖。</div></li>
+          <li><span class="dot"></span><div><b>取消</b>：拖动中按 <span class="kbd">Esc</span>，或把行拖出列表再松手，顺序保持原样。</div></li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2><span class="idx">2</span>拖动中的视觉反馈</h2>
+        <p>被拖的行半透明浮起（约 72% 不透明度 + 阴影 + 蓝色描边），能看到它下面让出来的浅蓝槽位；槽位中间一条 <b>2px 蓝色插入线</b>表示松手后的落点。其余行做 180ms 位移过渡，不跳帧。</p>
+        <div class="legend">
+          <div><span class="swatch ghost"></span>拖动的行：半透明浮起</div>
+          <div><span class="swatch slot"></span>落点：浅蓝槽 + 蓝线</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2><span class="idx">3</span>顺序会被保存</h2>
+        <p>松手后立刻写库（账号表新增 <code>sort_index</code>），重启软件顺序不变；列表、搜索结果、CSV 导出都按这个顺序。新添加或导入的账号追加到末尾。</p>
+        <div class="orderline" id="orderline"></div>
+        <p style="margin-bottom:0"><span class="pill active" id="lastMove">还没拖动过</span></p>
+      </div>
+
+      <div class="card">
+        <h2><span class="idx">4</span>边界情况</h2>
+        <ul class="rules">
+          <li><span class="dot"></span><div><b>搜索时锁定</b>：搜索框有内容时拖动被禁用（避免「过滤后的顺序」和全量顺序打架），列表变灰、下方出现橙色提示条。</div></li>
+          <li><span class="dot"></span><div><b>列表可滚动</b>：拖到可见区域上下边缘时会自动滚动，方便把行挪到很远的位置。</div></li>
+          <li><span class="dot"></span><div><b>不影响会话</b>：排序只改显示顺序，已登录会话、Cookie、正在跑的任务都不受影响。</div></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const list = document.getElementById('accounts');
+  const search = document.getElementById('search');
+  const lockbar = document.getElementById('lockbar');
+  const toast = document.getElementById('toast');
+  const orderline = document.getElementById('orderline');
+  const lastMove = document.getElementById('lastMove');
+  const topAvatar = document.getElementById('topAvatar');
+  const topName = document.getElementById('topName');
+  const topId = document.getElementById('topId');
+
+  const THRESHOLD = 4;
+  const ROW = 52;
+  let drag = null;
+  let toastTimer = null;
+
+  function showToast(text) {
+    toast.textContent = text;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), 2200);
+  }
+
+  function items() {
+    return [...list.querySelectorAll('.acct:not(.dragging)')];
+  }
+
+  function renderOrder() {
+    orderline.innerHTML = '';
+    items().forEach((el, i) => {
+      if (i) {
+        const arrow = document.createElement('span');
+        arrow.className = 'arrow';
+        arrow.textContent = '→';
+        orderline.appendChild(arrow);
+      }
+      const pill = document.createElement('span');
+      pill.className = 'pill' + (el.classList.contains('active') ? ' active' : '');
+      pill.textContent = el.dataset.name;
+      orderline.appendChild(pill);
+    });
+  }
+
+  function setActive(el) {
+    list.querySelectorAll('.acct').forEach((n) => n.classList.remove('active'));
+    el.classList.add('active');
+    topAvatar.textContent = el.dataset.initial;
+    topName.textContent = el.dataset.name;
+    topId.textContent = el.dataset.id;
+    renderOrder();
+  }
+
+  /* 其余行做 FLIP 位移过渡，槽位换位不跳帧 */
+  function flip(els, before) {
+    els.forEach((el, i) => {
+      const dy = before[i].top - el.getBoundingClientRect().top;
+      if (!dy) return;
+      el.style.transition = 'none';
+      el.style.transform = `translateY(${dy}px)`;
+      requestAnimationFrame(() => {
+        el.style.transition = 'transform .18s cubic-bezier(.22,.61,.36,1)';
+        el.style.transform = '';
+      });
+    });
+  }
+
+  function slotIndex(clientY) {
+    const rows = items();
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i].getBoundingClientRect();
+      if (clientY < r.top + r.height / 2) return i;
+    }
+    return rows.length;
+  }
+
+  function moveSlot(clientY) {
+    if (!drag) return;
+    const rows = items();
+    const before = rows.map((el) => el.getBoundingClientRect());
+    const ref = rows[slotIndex(clientY)] || null;
+    if (drag.slot.nextSibling !== ref) {
+      list.insertBefore(drag.slot, ref);
+      flip(rows, before);
+    }
+  }
+
+  function startDrag(el, event) {
+    const listRect = list.getBoundingClientRect();
+    const rect = el.getBoundingClientRect();
+    const slot = document.createElement('div');
+    slot.className = 'ph';
+    slot.innerHTML = '<i></i>';
+    list.insertBefore(slot, el.nextSibling);
+
+    drag = {
+      el,
+      slot,
+      startY: event.clientY,
+      startScroll: list.scrollTop,
+      left: rect.left - listRect.left + list.scrollLeft,
+      top: rect.top - listRect.top + list.scrollTop,
+      width: rect.width,
+      pointerId: event.pointerId,
+    };
+    el.classList.add('dragging');
+    // 左右各收 7px：插入线两端露出来，浮起的行压不住落点提示
+    el.style.left = drag.left + 7 + 'px';
+    el.style.top = drag.top + 'px';
+    el.style.width = drag.width - 14 + 'px';
+    el.style.transform = 'translateY(0) scale(1.01)';
+    list.classList.add('dragging');
+  }
+
+  /* 拖到列表上下边缘时自动滚动，滚动量要补偿到行的位移里 */
+  function autoScroll(clientY) {
+    const r = list.getBoundingClientRect();
+    const edge = 26;
+    if (clientY < r.top + edge) {
+      list.scrollTop -= Math.ceil((r.top + edge - clientY) / 3);
+    } else if (clientY > r.bottom - edge) {
+      list.scrollTop += Math.ceil((clientY - (r.bottom - edge)) / 3);
+    }
+  }
+
+  function finishDrag(commit) {
+    if (!drag) return;
+    const { el, slot } = drag;
+    list.classList.remove('dragging');
+    el.classList.remove('dragging');
+    el.style.cssText = 'transition:transform .16s ease; transform:scale(.99)';
+
+    if (commit) {
+      list.insertBefore(el, slot);
+    }
+    slot.remove();
+    const index = [...list.querySelectorAll('.acct')].indexOf(el) + 1;
+    requestAnimationFrame(() => {
+      el.style.transition = 'transform .16s ease';
+      el.style.transform = '';
+      setTimeout(() => { el.style.cssText = ''; }, 180);
+    });
+    drag = null;
+
+    if (commit) {
+      const name = el.dataset.name;
+      showToast(`${name} 已移到第 ${index} 位 · 顺序已保存`);
+      lastMove.textContent = `最近一次：${name} → 第 ${index} 位`;
+      renderOrder();
+    }
+  }
+
+  list.addEventListener('pointerdown', (e) => {
+    const row = e.target.closest('.acct');
+    if (!row || e.button !== 0) return;
+    if (search.value.trim()) {
+      showToast('搜索状态下不能调整顺序');
+      return;
+    }
+    const pending = { el: row, startY: e.clientY, pointerId: e.pointerId, dead: false };
+    row.setPointerCapture(e.pointerId);
+
+    function cleanup() {
+      row.removeEventListener('pointermove', onMove);
+      row.removeEventListener('pointerup', onUp);
+      row.removeEventListener('pointercancel', onCancel);
+      document.removeEventListener('keydown', onKey);
+      try { row.releasePointerCapture(pending.pointerId); } catch (err) { /* 已释放 */ }
+    }
+
+    function onMove(ev) {
+      if (pending.dead) return;
+      if (!drag && Math.abs(ev.clientY - pending.startY) > THRESHOLD) {
+        startDrag(pending.el, ev);
+      }
+      if (drag) {
+        ev.preventDefault();
+        autoScroll(ev.clientY);
+        const dy = ev.clientY - drag.startY + (list.scrollTop - drag.startScroll);
+        drag.el.style.transform = `translateY(${dy}px) scale(1.01)`;
+        moveSlot(ev.clientY);
+      }
+    }
+
+    function onUp(ev) {
+      if (pending.dead) { cleanup(); return; }
+      const rect = list.getBoundingClientRect();
+      // 拖到列表外松手 = 放弃本次调整
+      const outside = ev.clientY < rect.top - 8 || ev.clientY > rect.bottom + 8;
+      const wasDrag = !!drag;
+      cleanup();
+      if (wasDrag) {
+        finishDrag(!outside);
+      } else if (Math.abs(ev.clientY - pending.startY) <= THRESHOLD) {
+        setActive(pending.el);
+      }
+    }
+
+    function onCancel() {
+      cleanup();
+      pending.dead = true;
+      finishDrag(false);
+    }
+
+    function onKey(ev) {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault();
+      pending.dead = true;
+      cleanup();
+      finishDrag(false);
+    }
+
+    row.addEventListener('pointermove', onMove);
+    row.addEventListener('pointerup', onUp);
+    row.addEventListener('pointercancel', onCancel);
+    document.addEventListener('keydown', onKey);
+  });
+
+  search.addEventListener('input', () => {
+    const locked = !!search.value.trim();
+    list.classList.toggle('locked', locked);
+    lockbar.classList.toggle('show', locked);
+  });
+
+  renderOrder();
+})();
+</script>
+</body>
+</html>
