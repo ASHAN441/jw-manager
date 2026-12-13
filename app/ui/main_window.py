@@ -1626,6 +1626,9 @@ class MainWindow(QMainWindow):
         self._stack = QStackedWidget()
         self._welcome = self._build_welcome()
         self._stack.addWidget(self._welcome)
+        # 切换账号会把别的会话隐藏，QtWebEngine 可能因此冻结页面，
+        # 后台评教/导出就会停住。每次切换都把带任务的会话重新置为 Active。
+        self._stack.currentChanged.connect(self._keep_background_tasks_alive)
         browser.addWidget(self._stack, 1)
 
         taskbar = QFrame()
@@ -1923,18 +1926,29 @@ class MainWindow(QMainWindow):
         )
 
     # ------------------------------------------------------------------ 分组
+    def _build_group_menu(self, group_id: int) -> QMenu:
+        """分组标题的 ⋯ 菜单：重命名 / 删除。
+
+        用 triggered 连接而不是比较 exec() 的返回值——PySide 返回的 QAction
+        包装对象不保证与 addAction() 返回的是同一个 Python 对象，`is` 比较会失效，
+        表现就是「点重命名分组没反应」。
+        """
+        menu = QMenu(self)
+        rename = menu.addAction("重命名分组")
+        rename.triggered.connect(
+            lambda _checked=False, gid=group_id: self._rename_group(gid)
+        )
+        menu.addSeparator()
+        delete = menu.addAction("删除分组")
+        delete.triggered.connect(
+            lambda _checked=False, gid=group_id: self._delete_group(gid)
+        )
+        return menu
+
     def _show_group_menu(self, group_id: int | None) -> None:
         if group_id is None:
             return
-        menu = QMenu(self)
-        rename = menu.addAction("重命名分组")
-        menu.addSeparator()
-        delete = menu.addAction("删除分组")
-        action = menu.exec(QCursor.pos())
-        if action is rename:
-            self._rename_group(group_id)
-        elif action is delete:
-            self._delete_group(group_id)
+        self._build_group_menu(group_id).exec(QCursor.pos())
 
     def _create_group(self) -> None:
         name, ok = QInputDialog.getText(
@@ -2482,33 +2496,65 @@ class MainWindow(QMainWindow):
         session.start_evaluation(auto_start=True)
 
     def _batch_eval_targets(self) -> list[AccountSession]:
+        targets, _skipped = self._batch_eval_scope()
+        return targets
+
+    def _batch_eval_scope(self) -> tuple[list[AccountSession], list[tuple[str, str]]]:
+        """返回（可同时评教的会话，被跳过的账号及原因）。
+
+        评教只能在「已开会话且已登录」的账号上跑，所以选中的账号里没开会话的
+        必须先登录——这里把原因明确列出来，避免用户以为批量没生效。
+        """
         selected = set(self._selected_ids())
-        return [
-            session
-            for session in self._sessions.values()
-            if session.state == STATE_ONLINE
-            and not session.is_busy
-            and (not selected or session.account_id in selected)
-        ]
+        targets: list[AccountSession] = []
+        skipped: list[tuple[str, str]] = []
+        for account in self._store.list_accounts():
+            account_id = int(account["id"])
+            if selected and account_id not in selected:
+                continue
+            session = self._sessions.get(account_id)
+            if session is None:
+                skipped.append((str(account["nickname"]), "还没有打开会话"))
+            elif session.state != STATE_ONLINE:
+                skipped.append((str(account["nickname"]), "未登录"))
+            elif session.is_busy:
+                skipped.append((str(account["nickname"]), f"正在运行「{session.task}」"))
+            else:
+                targets.append(session)
+        return targets, skipped
 
     def _batch_evaluate(self) -> None:
-        targets = self._batch_eval_targets()
+        targets, skipped = self._batch_eval_scope()
         chosen = len(self._selected_ids())
         if not targets:
-            self._show_toast(
-                "选中的账号里没有空闲的已登录账号"
-                if chosen
-                else "没有空闲的已登录账号"
+            detail = ""
+            if skipped:
+                detail = "\n\n" + "\n".join(
+                    f"· {name}：{reason}" for name, reason in skipped[:6]
+                )
+            QMessageBox.information(
+                self,
+                "无法开始评教",
+                ("选中的账号里没有可评教的会话。" if chosen else "没有可评教的账号。")
+                + "评教需要先登录（打开会话）并保持在线。"
+                + detail,
             )
             return
+
         names = "、".join(s.nickname for s in targets)
         box = QMessageBox(self)
         box.setWindowTitle("批量评教选中账号" if chosen else "批量评教")
         box.setIcon(QMessageBox.Icon.Warning)
-        box.setText(
-            f"将为以下 {len(targets)} 个账号同时启动评教：\n{names}\n\n"
-            "评教结果会真实保存，请确认这些账号都已完成核对。"
-        )
+        text = f"将为以下 {len(targets)} 个账号同时启动评教：\n{names}\n\n"
+        if skipped:
+            text += (
+                f"另有 {len(skipped)} 个账号无法评教："
+                + "；".join(f"{name}（{reason}）" for name, reason in skipped[:5])
+                + ("…" if len(skipped) > 5 else "")
+                + "\n\n"
+            )
+        text += "评教结果会真实保存，请确认这些账号都已完成核对。"
+        box.setText(text)
         box.setStandardButtons(
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
         )
@@ -2517,18 +2563,38 @@ class MainWindow(QMainWindow):
         box.setDefaultButton(QMessageBox.StandardButton.No)
         if box.exec() != QMessageBox.StandardButton.Yes:
             return
+
         self._batch_eval_active = True
-        for index, session in enumerate(targets):
-            QTimer.singleShot(
-                index * 400,
-                lambda s=session: self._start_batch_eval_session(s),
+        started = 0
+        for session in targets:
+            # 同一轮里全部启动，不再逐个错开，才叫「同时」
+            if self._start_batch_eval_session(session):
+                started += 1
+            for _ in range(1):
+                QApplication.processEvents()
+        self._keep_background_tasks_alive()
+        if started:
+            hint = f"已同时启动 {started} 个评教"
+            if skipped:
+                hint += f"，{len(skipped)} 个账号未参与"
+            self._show_toast(hint)
+        else:
+            self._batch_eval_active = False
+            QMessageBox.warning(
+                self, "评教未启动", "选中的账号都没能开始评教，请检查登录状态后重试。"
             )
 
-    def _start_batch_eval_session(self, session: AccountSession) -> None:
-        """延迟启动评教前确认会话还在，避免关闭全部会话后操作已销毁的视图。"""
+    def _start_batch_eval_session(self, session: AccountSession) -> bool:
+        """启动单个会话的评教前确认它还在，避免关闭会话后操作已销毁的视图。"""
         if self._sessions.get(session.account_id) is not session:
-            return
-        session.start_evaluation(auto_start=True, quiet=True)
+            return False
+        session.keep_alive()
+        return bool(session.start_evaluation(auto_start=True, quiet=True))
+
+    def _keep_background_tasks_alive(self) -> None:
+        for session in self._sessions.values():
+            if session.task:
+                session.keep_alive()
 
     # ------------------------------------------------------------------ 会话信号
     def _on_session_state_changed(self, account_id: int) -> None:

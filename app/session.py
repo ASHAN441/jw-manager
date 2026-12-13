@@ -496,14 +496,26 @@ class AccountSession(QObject):
         self._eval_timer.start()
         return True
 
+    def keep_alive(self) -> None:
+        """公开的保活入口：后台任务的会话切到幕后时也要保持 Active。"""
+        self._ensure_active_page()
+
     def _ensure_active_page(self) -> None:
-        """避免隐藏会话被 QtWebEngine 冻结，保证后台任务继续执行。"""
+        """避免隐藏会话被 QtWebEngine 冻结，保证后台任务继续执行。
+
+        QStackedWidget 把非当前会话隐藏后，QtWebEngine 可能把页面标记为
+        Inactive/Frozen，页面里的评教脚本就会停住——看起来像「只有当前账号在跑」。
+        因此任务进行中每次轮询、以及切换账号时都要重新置为 Active。
+        """
+        if not self.task:
+            return
         try:
             self.page.setLifecycleState(QWebEnginePage.LifecycleState.Active)
         except (AttributeError, RuntimeError):
             pass
 
     def _poll_eval_page(self) -> None:
+        self._ensure_active_page()
         if self._eval_state != "waiting":
             if self._eval_state is None:
                 self._eval_timer.stop()
