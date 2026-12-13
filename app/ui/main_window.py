@@ -1476,12 +1476,14 @@ class MainWindow(QMainWindow):
             ("导入 CSV", self._import_csv),
             ("导出 CSV", self._export_csv),
         ]
+        self._action_buttons: dict[str, QPushButton] = {}
         for index, (text, handler) in enumerate(actions):
             button = QPushButton(text)
             button.setFixedHeight(26)
             button.setStyleSheet("font-size:10.5px;padding:2px 4px;")
             button.clicked.connect(handler)
             grid.addWidget(button, index // 3, index % 3)
+            self._action_buttons[text] = button
         side.addLayout(grid)
 
         self._export_button = QPushButton("导出课表")
@@ -1833,6 +1835,7 @@ class MainWindow(QMainWindow):
         finally:
             self._account_list.blockSignals(False)
         self._account_list.set_selection(kept_selection)
+        self._refresh_account_actions()
         self._apply_hint(locked=bool(query))
         self._account_list.set_drag_enabled(not query)
         self._account_list.verticalScrollBar().setValue(scroll)
@@ -2100,6 +2103,9 @@ class MainWindow(QMainWindow):
             self._undo_stack.pop(0)
 
     def _undo(self) -> None:
+        focus = QApplication.focusWidget()
+        if isinstance(focus, (QLineEdit, QPlainTextEdit)):
+            return  # 正在输入文字时，Ctrl+Z 应该撤输入而不是撤分组
         if not self._undo_stack:
             self._show_toast("没有可撤销的操作")
             return
@@ -2178,6 +2184,14 @@ class MainWindow(QMainWindow):
         self._store.reorder_groups(ordered_ids)
         self._refresh_accounts()
         self._show_toast("分组顺序已保存")
+
+    def _refresh_account_actions(self) -> None:
+        """没有账号时，复制/编辑/删除这些按账号的动作直接置灰。"""
+        has_accounts = bool(self._store.list_accounts())
+        for text in ("复制用户名", "复制密码", "编辑", "删除"):
+            button = self._action_buttons.get(text)
+            if button is not None:
+                button.setEnabled(has_accounts)
 
     def _update_row(self, account_id: int) -> None:
         row = self._rows.get(account_id)
@@ -2274,7 +2288,14 @@ class MainWindow(QMainWindow):
         self._batch_eval_button.setEnabled(bool(self._batch_eval_targets()))
 
     # ------------------------------------------------------------------ 登录
+    def _follow_single_selection(self) -> None:
+        """单账号动作以「选中」为准：选中了别的账号就先切过去。"""
+        ids = self._selected_ids()
+        if len(ids) == 1 and ids[0] != self._active_account_id:
+            self._activate_account(ids[0], create=True)
+
     def _open_and_login(self) -> None:
+        self._follow_single_selection()
         session = self._active_session()
         if session is None:
             self._show_toast("请先在左侧选择一个账号")
@@ -2418,6 +2439,7 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ 导出与评教
     def _open_timetable(self) -> None:
+        self._follow_single_selection()
         session = self._active_session()
         if session is None:
             self._show_toast("请先在左侧选择一个账号")
@@ -2431,6 +2453,7 @@ class MainWindow(QMainWindow):
         session.start_timetable_export()
 
     def _open_evaluation(self) -> None:
+        self._follow_single_selection()
         session = self._active_session()
         if session is None:
             self._show_toast("请先在左侧选择一个账号")
@@ -2779,14 +2802,29 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
     # ------------------------------------------------------------------ 账号操作
-    def _selected_account_id(self) -> int | None:
-        item = self._account_list.currentItem()
-        if item is not None:
-            return int(item.data(Qt.ItemDataRole.UserRole))
+    def _picked_account_id(self, action: str = "操作") -> int | None:
+        """取「当前要操作的账号」：优先多选框里的单个，其次当前账号。
+
+        注意不能用 QTreeWidgetItem.data(role)，QTreeWidgetItem 的 data 需要 column。
+        """
+        ids = self._selected_ids()
+        if len(ids) == 1:
+            return ids[0]
+        if len(ids) > 1:
+            QMessageBox.information(
+                self,
+                "提示",
+                f"一次只能{action}一个账号，当前选中了 {len(ids)} 个。\n"
+                "请只保留一个勾选，或先「清除」选择。",
+            )
+            return None
         if self._active_account_id is not None:
             return self._active_account_id
         QMessageBox.information(self, "提示", "请先在列表中选择一个账号")
         return None
+
+    def _selected_account_id(self) -> int | None:
+        return self._picked_account_id()
 
     def _load_url(self) -> str:
         saved = self._store.get_setting("login_url")
@@ -2809,10 +2847,11 @@ class MainWindow(QMainWindow):
         )
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result:
             self._store.add_account(**dialog.result)
+            self._undo_stack.clear()
             self._refresh_accounts()
 
     def _edit_account(self) -> None:
-        account_id = self._selected_account_id()
+        account_id = self._picked_account_id("编辑")
         if account_id is None:
             return
         account = self._store.get_account(account_id)
@@ -2846,23 +2885,52 @@ class MainWindow(QMainWindow):
                 self._refresh_header()
 
     def _delete_account(self) -> None:
-        account_id = self._selected_account_id()
-        if account_id is None:
+        ids = self._selected_ids()
+        if not ids:
+            if self._active_account_id is None:
+                QMessageBox.information(self, "提示", "请先在列表中选择一个账号")
+                return
+            ids = [self._active_account_id]
+        accounts = [a for a in (self._store.get_account(i) for i in ids) if a]
+        if not accounts:
+            self._refresh_accounts()
             return
-        answer = QMessageBox.question(
-            self,
-            "确认删除",
-            "确定要删除该账号吗？此操作不可撤销。"
-            + ("该账号的会话会同时关闭。" if account_id in self._sessions else ""),
+        names = "、".join(str(a["nickname"]) for a in accounts[:5])
+        if len(accounts) > 5:
+            names += f" 等 {len(accounts)} 个"
+        busy = sum(
+            1
+            for account_id in ids
+            if account_id in self._sessions and self._sessions[account_id].is_busy
         )
-        if answer != QMessageBox.StandardButton.Yes:
+        text = f"确定删除 {names}？此操作不可撤销。"
+        if any(account_id in self._sessions for account_id in ids):
+            text += "\n\n这些账号已打开的会话会同时关闭。"
+        if busy:
+            text += f"\n其中 {busy} 个正在运行任务，会被一并停止。"
+        box = QMessageBox(self)
+        box.setWindowTitle("确认删除")
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setText(text)
+        box.setStandardButtons(
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        box.button(QMessageBox.StandardButton.Yes).setText("删除")
+        box.button(QMessageBox.StandardButton.No).setText("取消")
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+        if box.exec() != QMessageBox.StandardButton.Yes:
             return
-        session = self._sessions.pop(account_id, None)
-        if session is not None:
-            self._stack.removeWidget(session.view)
-            session.close()
-        self._store.delete_account(account_id)
-        if self._active_account_id == account_id:
+
+        remaining_ids: list[int] = []
+        for account_id in ids:
+            session = self._sessions.pop(account_id, None)
+            if session is not None:
+                self._stack.removeWidget(session.view)
+                session.close()
+            self._store.delete_account(account_id)
+        self._account_list.clear_selection()
+        self._undo_stack.clear()
+        if self._active_account_id in ids:
             remaining = next(iter(self._sessions), None)
             self._active_account_id = remaining
             if remaining is not None:
@@ -2875,9 +2943,12 @@ class MainWindow(QMainWindow):
         self._refresh_page_url()
         self._refresh_taskbar()
         self._refresh_session_count()
+        self._show_toast(
+            f"已删除 {len(ids)} 个账号" if len(ids) > 1 else "账号已删除"
+        )
 
     def _copy_username(self) -> None:
-        account_id = self._selected_account_id()
+        account_id = self._picked_account_id("复制")
         if account_id is None:
             return
         account = self._store.get_account(account_id)
@@ -2885,7 +2956,7 @@ class MainWindow(QMainWindow):
             self._copy_to_clipboard(account["username"])
 
     def _copy_password(self) -> None:
-        account_id = self._selected_account_id()
+        account_id = self._picked_account_id("复制")
         if account_id is None:
             return
         try:
