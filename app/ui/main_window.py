@@ -21,6 +21,8 @@ from PySide6.QtGui import (
     QCloseEvent,
     QColor,
     QCursor,
+    QKeySequence,
+    QShortcut,
     QDesktopServices,
     QPainter,
     QPainterPath,
@@ -85,8 +87,10 @@ MAX_SESSIONS = 5
 DRAG_THRESHOLD = 4
 GROUP_ROW_HEIGHT = 28
 ACCOUNT_ROW_HEIGHT = 52
+UNDO_LIMIT = 30
 AUTO_SCROLL_EDGE = 14
 AUTO_SCROLL_INTERVAL = 0.08
+SELECTION_HINT_TEXT = "按住 Ctrl / Shift 或点左侧方框可多选"
 HINT_TEXT = (
     "已登录会话会保留；关闭会话才清除 Cookie。"
     "拖动账号可在分组之间移动，拖动分组标题可调整分组顺序。"
@@ -102,9 +106,14 @@ HINT_LOCKED_STYLE = (
 )
 
 
-def close_all_prompt(count: int, busy: int) -> tuple[str, bool]:
-    """返回「批量关闭会话」确认框的文案，以及是否按警告样式处理。"""
-    text = f"将关闭 {count} 个会话并清除 Cookie，账号会保留。"
+def close_all_prompt(
+    count: int, busy: int, scoped: bool = False
+) -> tuple[str, bool]:
+    """返回「关闭会话」确认框的文案，以及是否按警告样式处理。
+
+    scoped=True 表示只关闭选中的账号，文案要写明「选中的」。
+    """
+    text = f"将关闭{'选中的 ' if scoped else ' '}{count} 个会话并清除 Cookie，账号会保留。"
     if busy:
         text += f"\n\n其中 {busy} 个正在运行任务，关闭会同时停止。"
     return text, busy > 0
@@ -518,6 +527,43 @@ class AccountDialog(QDialog):
         self.accept()
 
 
+class _SelectionBox(QWidget):
+    """行首的勾选框：悬停或已选中时出现，勾选状态自己画，避免字体缺字。"""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFixedSize(15, 15)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._checked = False
+
+    def set_checked(self, checked: bool) -> None:
+        if self._checked == checked:
+            return
+        self._checked = checked
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rect = QRectF(0.5, 0.5, self.width() - 1, self.height() - 1)
+        if self._checked:
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#2563eb"))
+            painter.drawRoundedRect(rect, 4, 4)
+            pen = QPen(QColor("#ffffff"), 1.6)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(pen)
+            path = QPainterPath()
+            path.moveTo(3.6, 7.6)
+            path.lineTo(6.4, 10.4)
+            path.lineTo(11.2, 4.8)
+            painter.drawPath(path)
+        else:
+            painter.setPen(QPen(QColor("#cfd6df"), 1))
+            painter.setBrush(QColor("#ffffff"))
+            painter.drawRoundedRect(rect, 4, 4)
+
+
 class AccountRow(QWidget):
     """账号列表中的一行：头像、昵称、用户名、会话状态。"""
 
@@ -528,7 +574,12 @@ class AccountRow(QWidget):
         self.setFixedHeight(50)
 
         self._active = False
+        self._selected = False
+        self._hovered = False
         self._avatar_text = account_initial(nickname)
+
+        self._sel_box = _SelectionBox()
+        self._sel_box.setVisible(False)
 
         self._avatar = QLabel(self._avatar_text)
         self._avatar.setFixedSize(30, 30)
@@ -552,16 +603,33 @@ class AccountRow(QWidget):
         meta.addWidget(self._user)
 
         self._status = QLabel("未登录")
+        # 固定高度，避免被行高拉成一整块灰底
+        self._status.setFixedHeight(18)
+        self._status.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(7, 5, 7, 5)
-        layout.setSpacing(8)
+        layout.setContentsMargins(6, 5, 7, 5)
+        layout.setSpacing(7)
+        layout.addWidget(self._sel_box, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self._avatar)
         layout.addLayout(meta, 1)
         layout.addWidget(self._status)
 
         self.set_active(False)
         self.set_status("未登录", "offline")
+
+    def set_selected(self, selected: bool) -> None:
+        self._selected = selected
+        self._sel_box.set_checked(selected)
+        self._refresh_box()
+
+    def set_hovered(self, hovered: bool) -> None:
+        self._hovered = hovered
+        self._refresh_box()
+
+    def _refresh_box(self) -> None:
+        # 悬停或已选中才露出勾选框，平时保持列表干净
+        self._sel_box.setVisible(bool(self._selected or self._hovered))
 
     def set_identity(self, nickname: str, username: str) -> None:
         self._name.setText(nickname)
@@ -760,10 +828,12 @@ def _folder_pixmap(ungrouped: bool = False) -> QPixmap:
 
 
 class AccountTree(QTreeWidget):
-    """分组树：分组标题 + 组内账号，支持拖动账号跨组、拖动分组换序。"""
+    """分组树：分组标题 + 组内账号，支持多选、拖动账号跨组、拖动分组换序。"""
 
-    account_dropped = Signal(int, object, int)  # 账号 id、目标分组 id（None=未分组）、组内插入位
+    accounts_dropped = Signal(list, object, int)  # 账号 id 列表、目标分组 id（None=未分组）、组内插入位
     group_dropped = Signal(list)  # 新分组顺序
+    account_activated = Signal(int)  # 单击某行 = 切换账号
+    selection_changed = Signal(list)  # 当前选中账号 id（按显示顺序）
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -792,10 +862,14 @@ class AccountTree(QTreeWidget):
         self._drag_enabled = True
         self._press_item: QTreeWidgetItem | None = None
         self._press_y = 0.0
+        self._press_box = False
         self._grab_offset = 0.0
         self._drag: dict | None = None
         self._line: QFrame | None = None
         self._last_scroll = 0.0
+        self._selected: set[int] = set()
+        self._anchor: int | None = None
+        self._hover_item: QTreeWidgetItem | None = None
 
         self.itemExpanded.connect(self._sync_chevron)
         self.itemCollapsed.connect(self._sync_chevron)
@@ -815,9 +889,7 @@ class AccountTree(QTreeWidget):
     def account_items(self) -> list[QTreeWidgetItem]:
         items: list[QTreeWidgetItem] = []
         for group in self.group_items():
-            items.extend(
-                group.child(index) for index in range(group.childCount())
-            )
+            items.extend(group.child(index) for index in range(group.childCount()))
         return items
 
     def item_for_account(self, account_id: int) -> QTreeWidgetItem | None:
@@ -825,6 +897,12 @@ class AccountTree(QTreeWidget):
             if int(item.data(0, Qt.ItemDataRole.UserRole)) == account_id:
                 return item
         return None
+
+    def ordered_account_ids(self) -> list[int]:
+        return [
+            int(item.data(0, Qt.ItemDataRole.UserRole))
+            for item in self.account_items()
+        ]
 
     def set_drag_enabled(self, enabled: bool) -> None:
         self._drag_enabled = bool(enabled)
@@ -836,6 +914,80 @@ class AccountTree(QTreeWidget):
         if isinstance(widget, GroupHeaderWidget):
             widget.set_collapsed(not item.isExpanded())
 
+    # ---------------------------------------------------------------- 选择
+    def selected_ids(self) -> list[int]:
+        return [aid for aid in self.ordered_account_ids() if aid in self._selected]
+
+    def is_selected(self, account_id: int) -> bool:
+        return account_id in self._selected
+
+    def clear_selection(self) -> None:
+        if not self._selected:
+            return
+        self._selected.clear()
+        self._anchor = None
+        self._refresh_rows()
+        self.selection_changed.emit([])
+
+    def set_selection(self, ids: list[int], emit: bool = False) -> None:
+        existing = {int(item.data(0, Qt.ItemDataRole.UserRole)) for item in self.account_items()}
+        self._selected = {aid for aid in ids if aid in existing}
+        self._refresh_rows()
+        if emit:
+            self.selection_changed.emit(self.selected_ids())
+
+    def select_only(self, account_id: int) -> None:
+        self._selected = {account_id}
+        self._anchor = account_id
+        self._refresh_rows()
+        self.selection_changed.emit(self.selected_ids())
+
+    def toggle_account(self, account_id: int) -> None:
+        if account_id in self._selected:
+            self._selected.discard(account_id)
+        else:
+            self._selected.add(account_id)
+        self._anchor = account_id
+        self._refresh_rows()
+        self.selection_changed.emit(self.selected_ids())
+
+    def select_range(self, to_id: int) -> None:
+        order = self.ordered_account_ids()
+        if self._anchor not in order or to_id not in order:
+            self.select_only(to_id)
+            return
+        start = order.index(self._anchor)
+        end = order.index(to_id)
+        if start > end:
+            start, end = end, start
+        self._selected = set(order[start : end + 1])
+        self._refresh_rows()
+        self.selection_changed.emit(self.selected_ids())
+
+    def select_all(self) -> None:
+        self._selected = set(self.ordered_account_ids())
+        self._refresh_rows()
+        self.selection_changed.emit(self.selected_ids())
+
+    def select_group(self, group_id: int | None) -> None:
+        target = self._find_group_item(group_id)
+        if target is None:
+            return
+        ids = {
+            int(target.child(i).data(0, Qt.ItemDataRole.UserRole))
+            for i in range(target.childCount())
+        }
+        self._selected = ids
+        self._refresh_rows()
+        self.selection_changed.emit(self.selected_ids())
+
+    def _refresh_rows(self) -> None:
+        for item in self.account_items():
+            widget = self.itemWidget(item, 0)
+            if isinstance(widget, AccountRow):
+                account_id = int(item.data(0, Qt.ItemDataRole.UserRole))
+                widget.set_selected(account_id in self._selected)
+
     # ---------------------------------------------------------------- 鼠标
     def mousePressEvent(self, event) -> None:  # noqa: N802
         pos = event.position()
@@ -843,15 +995,23 @@ class AccountTree(QTreeWidget):
         super().mousePressEvent(event)
         if event.button() != Qt.MouseButton.LeftButton or item is None:
             self._press_item = None
+            self._press_box = False
             return
         self._press_item = item
         self._press_y = pos.y()
-        self._grab_offset = pos.y() - self.visualItemRect(item).top()
+        self._press_box = False
+        rect = self.visualItemRect(item)
+        self._grab_offset = pos.y() - rect.top()
+        if not self.is_group_item(item) and pos.x() <= rect.left() + 26:
+            self._press_box = True
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if self._drag is None:
+            self._update_hover(self.itemAt(event.position().toPoint()))
         if (
             not self._drag_enabled
             or self._press_item is None
+            or self._press_box
             or not event.buttons() & Qt.MouseButton.LeftButton
         ):
             super().mouseMoveEvent(event)
@@ -867,6 +1027,8 @@ class AccountTree(QTreeWidget):
         event.accept()
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        item = self._press_item
+        press_box = self._press_box
         if self._drag is not None:
             drag = self._drag
             result = self._drop_target(event.position().y())
@@ -877,22 +1039,38 @@ class AccountTree(QTreeWidget):
                 order = self._ordered_group_ids(index)
             self._finish_drag()
             self._press_item = None
+            self._press_box = False
             event.accept()
             if outside or result is None:
                 return
             if drag["kind"] == "account":
                 group_id, index = result
-                self.account_dropped.emit(drag["id"], group_id, index)
+                self.accounts_dropped.emit(drag["ids"], group_id, index)
             elif order:
                 self.group_dropped.emit(order)
             return
 
-        item = self._press_item
         self._press_item = None
+        self._press_box = False
         super().mouseReleaseEvent(event)
-        if item is not None and self.is_group_item(item):
-            # 单击分组标题 = 折叠/展开（未发生拖动时才会走到这里）
+        if item is None:
+            return
+        if self.is_group_item(item):
+            # 单击分组标题 = 折叠/展开
             item.setExpanded(not item.isExpanded())
+            return
+        account_id = int(item.data(0, Qt.ItemDataRole.UserRole))
+        if press_box:
+            self.toggle_account(account_id)
+            return
+        modifiers = event.modifiers()
+        if modifiers & Qt.KeyboardModifier.ControlModifier:
+            self.toggle_account(account_id)
+        elif modifiers & Qt.KeyboardModifier.ShiftModifier:
+            self.select_range(account_id)
+        else:
+            self.select_only(account_id)
+            self.account_activated.emit(account_id)
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
         item = self.itemAt(event.position().toPoint())
@@ -901,17 +1079,41 @@ class AccountTree(QTreeWidget):
             return
         super().mouseDoubleClickEvent(event)
 
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self._update_hover(None)
+        super().leaveEvent(event)
+
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if event.key() == Qt.Key.Key_Escape and self._drag is not None:
             self._finish_drag()
             self._press_item = None
             event.accept()
             return
+        if event.key() == Qt.Key.Key_Escape and self._selected:
+            self.clear_selection()
+            event.accept()
+            return
+        if (
+            event.key() == Qt.Key.Key_A
+            and event.modifiers() & Qt.KeyboardModifier.ControlModifier
+        ):
+            self.select_all()
+            event.accept()
+            return
         super().keyPressEvent(event)
 
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        self._finish_drag()
+    def _update_hover(self, item: QTreeWidgetItem | None) -> None:
+        if item is self._hover_item:
+            return
+        if self._hover_item is not None:
+            widget = self.itemWidget(self._hover_item, 0)
+            if isinstance(widget, AccountRow):
+                widget.set_hovered(False)
+        self._hover_item = item if item is not None and not self.is_group_item(item) else None
+        if self._hover_item is not None:
+            widget = self.itemWidget(self._hover_item, 0)
+            if isinstance(widget, AccountRow):
+                widget.set_hovered(True)
 
     # ---------------------------------------------------------------- 拖动
     def _start_drag(self) -> None:
@@ -929,12 +1131,28 @@ class AccountTree(QTreeWidget):
             opacity = 0.55
         else:
             account_id = int(item.data(0, Qt.ItemDataRole.UserRole))
-            self._drag = {"kind": "account", "item": item, "id": account_id}
+            ids = (
+                self.selected_ids()
+                if account_id in self._selected and len(self._selected) > 1
+                else [account_id]
+            )
+            self._drag = {"kind": "account", "item": item, "id": account_id, "ids": ids}
             opacity = 0.4
         self.setCursor(Qt.CursorShape.ClosedHandCursor)
         # 先抓图再调暗，否则浮起卡片会连带被调暗成半透明
         self._drag["ghost"] = DragGhost(widget, self.viewport())
         self._dim_item(item, opacity)
+        if self._drag["kind"] == "account" and len(self._drag["ids"]) > 1:
+            badge = QLabel(f"共 {len(self._drag['ids'])} 个", self._drag["ghost"])
+            badge.setStyleSheet(
+                "background:#2563eb;color:#ffffff;border-radius:8px;"
+                "padding:1px 6px;font-size:9px;"
+            )
+            badge.adjustSize()
+            ghost = self._drag["ghost"]
+            badge.move(ghost.width() - badge.width() - 6, (ghost.height() - badge.height()) // 2)
+            badge.show()
+            self._drag["badge"] = badge
         self._line = QFrame(self.viewport())
         self._line.setObjectName("dropLine")
         self._line.setStyleSheet(
@@ -974,10 +1192,12 @@ class AccountTree(QTreeWidget):
         if group_item is None:
             return None
         group_id = self.group_id_of(group_item)
+        moving = set(drag.get("ids", []))
         target_index = 0
         for index in range(group_item.childCount()):
             child = group_item.child(index)
-            if child is drag["item"]:
+            child_id = int(child.data(0, Qt.ItemDataRole.UserRole))
+            if child_id in moving:
                 continue
             rect = self.visualItemRect(child)
             if y < rect.center().y():
@@ -1015,15 +1235,14 @@ class AccountTree(QTreeWidget):
             if group_item is None:
                 self._line.hide()
                 return
+            moving = set(drag.get("ids", []))
             rows = [
                 group_item.child(i)
                 for i in range(group_item.childCount())
-                if group_item.child(i) is not drag["item"]
+                if int(group_item.child(i).data(0, Qt.ItemDataRole.UserRole)) not in moving
             ]
             if index >= len(rows):
-                rect = self.visualItemRect(
-                    rows[-1] if rows else group_item
-                )
+                rect = self.visualItemRect(rows[-1] if rows else group_item)
                 line_y = rect.bottom() + 1
             else:
                 line_y = self.visualItemRect(rows[index]).top() - 1
@@ -1108,6 +1327,7 @@ class MainWindow(QMainWindow):
         self._batch_eval_active = False
         self._task_detail_labels: dict[int, QLabel] = {}
         self._group_expanded: dict[object, bool] = {}
+        self._undo_stack: list[dict] = []
 
         self._clipboard_timer = QTimer(self)
         self._clipboard_timer.setSingleShot(True)
@@ -1118,6 +1338,10 @@ class MainWindow(QMainWindow):
         self._build_ui()
         self._build_toast()
         self._refresh_accounts()
+
+        undo = QShortcut(QKeySequence("Ctrl+Z"), self)
+        undo.setContext(Qt.ShortcutContext.WindowShortcut)
+        undo.activated.connect(self._undo)
 
         active_id = self._store.get_active_account_id()
         accounts = self._store.list_accounts()
@@ -1168,13 +1392,54 @@ class MainWindow(QMainWindow):
         session_line.addWidget(self._login_all_button)
         side.addLayout(session_line)
 
+        self._selection_bar = QHBoxLayout()
+        self._selection_bar.setSpacing(6)
+        self._selection_label = QLabel(SELECTION_HINT_TEXT)
+        self._selection_label.setStyleSheet("color:#6b7280;font-size:9.5px;")
+        self._selection_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+        self._selection_bar.addWidget(self._selection_label, 1)
+
+        self._clear_selection_button = QPushButton("清除")
+        self._clear_selection_button.setFixedHeight(22)
+        self._clear_selection_button.setStyleSheet(
+            "QPushButton{font-size:10px;padding:0 7px;}"
+        )
+        self._clear_selection_button.setEnabled(False)
+        self._clear_selection_button.clicked.connect(self._clear_selection)
+        self._selection_bar.addWidget(self._clear_selection_button)
+
+        self._move_group_button = QToolButton()
+        self._move_group_button.setText("移到分组 ▾")
+        self._move_group_button.setFixedHeight(22)
+        self._move_group_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self._move_group_button.setStyleSheet(
+            "QToolButton{font-size:10px;padding:0 7px;border:1px solid #cfe0fb;"
+            "border-radius:6px;background:#f2f7ff;color:#1d4ed8;font-weight:600;}"
+            "QToolButton:hover{background:#e6f0ff;}"
+            "QToolButton:disabled{color:#9ca3af;border-color:#e6e8eb;background:#f7f8fa;}"
+        )
+        self._move_group_button.setMenu(QMenu(self._move_group_button))
+        self._move_group_button.setEnabled(False)
+        self._selection_bar.addWidget(self._move_group_button)
+        side.addLayout(self._selection_bar)
+
         self._account_list = AccountTree()
-        self._account_list.setFixedHeight(300)
-        self._account_list.itemClicked.connect(self._on_account_clicked)
-        self._account_list.account_dropped.connect(self._on_account_dropped)
+        # 多选工具条占了 22px，列表相应收一点，保证「关于」仍在首屏
+        self._account_list.setFixedHeight(280)
+        self._account_list.account_activated.connect(self._on_account_activated)
+        self._account_list.accounts_dropped.connect(self._on_accounts_dropped)
         self._account_list.group_dropped.connect(self._on_group_dropped)
+        self._account_list.selection_changed.connect(self._on_selection_changed)
         self._account_list.itemExpanded.connect(self._remember_expansion)
         self._account_list.itemCollapsed.connect(self._remember_expansion)
+        self._account_list.setContextMenuPolicy(
+            Qt.ContextMenuPolicy.CustomContextMenu
+        )
+        self._account_list.customContextMenuRequested.connect(
+            self._show_account_menu
+        )
         side.addWidget(self._account_list)
 
         side.addStretch(1)
@@ -1520,12 +1785,9 @@ class MainWindow(QMainWindow):
         self._refresh_taskbar()
         self._select_active_item()
 
-    def _on_account_clicked(self, item: QTreeWidgetItem | None) -> None:
-        if item is None or AccountTree.is_group_item(item):
-            return
-        account_id = int(item.data(0, Qt.ItemDataRole.UserRole))
+    def _on_account_activated(self, account_id: int) -> None:
         # 延后一拍再切换账号：切换会重建整棵树，若在鼠标事件里同步重建，
-        # Qt 处理完 itemClicked 后还会用到已被删除的 item，直接崩。
+        # Qt 处理完鼠标事件后还会用到已被删除的 item，直接崩。
         QTimer.singleShot(0, lambda: self._activate_account(account_id, create=True))
 
     def _select_active_item(self) -> None:
@@ -1542,6 +1804,7 @@ class MainWindow(QMainWindow):
     def _refresh_accounts(self) -> None:
         query = self._search.text().strip().lower()
         selected = self._active_account_id
+        kept_selection = self._account_list.selected_ids()
         scroll = self._account_list.verticalScrollBar().value()
         expanded = self._expanded_groups()
         self._account_list.blockSignals(True)
@@ -1569,10 +1832,12 @@ class MainWindow(QMainWindow):
             )
         finally:
             self._account_list.blockSignals(False)
+        self._account_list.set_selection(kept_selection)
         self._apply_hint(locked=bool(query))
         self._account_list.set_drag_enabled(not query)
         self._account_list.verticalScrollBar().setValue(scroll)
         self._refresh_session_count()
+        self._update_selection_ui()
 
     def _expanded_groups(self) -> set[object]:
         """返回当前处于展开状态的分组，重建列表后按这个集合还原。"""
@@ -1737,39 +2002,179 @@ class MainWindow(QMainWindow):
     def _group_name_taken(self, name: str) -> bool:
         return any(g["name"] == name for g in self._store.list_groups())
 
-    def _on_account_dropped(
-        self, account_id: int, group_id: int | None, index: int
-    ) -> None:
-        """拖动账号松手：必要时换组，再按落点重排该组顺序。"""
-        account = self._store.get_account(account_id)
-        if account is None:
-            return
-        if account["group_id"] != group_id:
-            self._store.set_account_group(account_id, group_id)
-            target = "未分组" if group_id is None else str(
-                next(
-                    (
-                        g["name"]
-                        for g in self._store.list_groups()
-                        if g["id"] == group_id
-                    ),
-                    "",
-                )
+    def _selected_ids(self) -> list[int]:
+        return self._account_list.selected_ids()
+
+    def _on_selection_changed(self, _ids: list[int]) -> None:
+        self._update_selection_ui()
+
+    def _refresh_batch_labels(self) -> None:
+        chosen = len(self._selected_ids())
+        self._batch_eval_button.setText(
+            f"批量评教选中（{chosen}）"
+            if chosen
+            else "批量评教（已登录账号）"
+        )
+        self._close_all_button.setText(
+            f"关闭选中会话（{chosen}）" if chosen else "批量关闭会话"
+        )
+        if self._batch_login_active:
+            self._login_all_button.setText("登录中…")
+            self._login_all_button.setEnabled(False)
+        elif chosen:
+            self._login_all_button.setText(f"登录选中（{chosen}）")
+            self._login_all_button.setEnabled(bool(self._offline_account_ids()))
+        else:
+            offline = self._offline_account_ids()
+            self._login_all_button.setText("全部登录" if offline else "全部已登录")
+            self._login_all_button.setEnabled(bool(offline))
+        scoped = chosen > 0
+        closable = [
+            account_id
+            for account_id in self._sessions
+            if not scoped or account_id in set(self._selected_ids())
+        ]
+        self._close_all_button.setEnabled(bool(closable))
+
+    def _update_selection_ui(self) -> None:
+        ids = self._selected_ids()
+        count = len(ids)
+        self._selection_label.setText(
+            f"已选 {count} 个账号" if count else SELECTION_HINT_TEXT
+        )
+        self._selection_label.setStyleSheet(
+            "color:#1d4ed8;font-size:9.5px;font-weight:600;"
+            if count
+            else "color:#6b7280;font-size:9.5px;"
+        )
+        self._clear_selection_button.setEnabled(count > 0)
+        self._move_group_button.setEnabled(count > 0)
+        self._rebuild_move_menu()
+        self._refresh_batch_labels()
+
+    def _clear_selection(self) -> None:
+        self._account_list.clear_selection()
+
+    def _rebuild_move_menu(self) -> None:
+        menu = self._move_group_button.menu()
+        menu.clear()
+        for group in self._store.list_groups():
+            action = menu.addAction(str(group["name"]))
+            action.triggered.connect(
+                lambda _checked=False, gid=int(group["id"]): self._move_selected_to(gid)
             )
-            self._show_toast(f"{account['nickname']} → {target}")
-        ids = [
-            item["id"]
+        menu.addSeparator()
+        ungrouped = menu.addAction("未分组")
+        ungrouped.triggered.connect(lambda _checked=False: self._move_selected_to(None))
+
+    def _show_account_menu(self, pos) -> None:
+        item = self._account_list.itemAt(pos)
+        if item is None or AccountTree.is_group_item(item):
+            return
+        account_id = int(item.data(0, Qt.ItemDataRole.UserRole))
+        if not self._account_list.is_selected(account_id):
+            self._account_list.select_only(account_id)
+        menu = QMenu(self)
+        move_menu = menu.addMenu("移到分组")
+        for group in self._store.list_groups():
+            action = move_menu.addAction(str(group["name"]))
+            action.triggered.connect(
+                lambda _checked=False, gid=int(group["id"]): self._move_selected_to(gid)
+            )
+        move_menu.addSeparator()
+        to_ungrouped = move_menu.addAction("未分组")
+        to_ungrouped.triggered.connect(lambda _checked=False: self._move_selected_to(None))
+        menu.addSeparator()
+        group_id = self._store.get_account(account_id)["group_id"]
+        select_group = menu.addAction("全选本组")
+        select_group.triggered.connect(
+            lambda _checked=False, gid=group_id: self._account_list.select_group(gid)
+        )
+        clear = menu.addAction("取消选择")
+        clear.triggered.connect(self._clear_selection)
+        menu.exec(self._account_list.viewport().mapToGlobal(pos))
+
+    def _push_undo(self) -> None:
+        self._undo_stack.append(self._store.layout_snapshot())
+        if len(self._undo_stack) > UNDO_LIMIT:
+            self._undo_stack.pop(0)
+
+    def _undo(self) -> None:
+        if not self._undo_stack:
+            self._show_toast("没有可撤销的操作")
+            return
+        snapshot = self._undo_stack.pop()
+        self._store.restore_layout(snapshot)
+        self._refresh_accounts()
+        self._show_toast("已撤销上一次分组调整")
+
+    def _move_selected_to(self, group_id: int | None) -> None:
+        ids = self._selected_ids()
+        if not ids:
+            return
+        self._push_undo()
+        for account_id in ids:
+            self._store.set_account_group(account_id, group_id)
+        existing = [
+            int(item["id"])
             for item in self._store.list_accounts_in_group(group_id)
-            if item["id"] != account_id
+            if int(item["id"]) not in ids
+        ]
+        self._store.reorder_accounts(existing + ids)
+        self._refresh_accounts()
+        target = (
+            "未分组"
+            if group_id is None
+            else next(
+                (str(g["name"]) for g in self._store.list_groups() if g["id"] == group_id),
+                "",
+            )
+        )
+        self._show_toast(
+            f"已把 {len(ids)} 个账号移到「{target}」"
+            if len(ids) > 1
+            else f"{self._store.get_account(ids[0])['nickname']} → 「{target}」"
+        )
+
+    def _on_accounts_dropped(
+        self, account_ids: list[int], group_id: int | None, index: int
+    ) -> None:
+        """拖动松手：必要时换组，再按落点重排目标组顺序。"""
+        if not account_ids:
+            return
+        self._push_undo()
+        for account_id in account_ids:
+            account = self._store.get_account(account_id)
+            if account is None:
+                continue
+            self._store.set_account_group(account_id, group_id)
+        ids = [
+            int(item["id"])
+            for item in self._store.list_accounts_in_group(group_id)
+            if int(item["id"]) not in account_ids
         ]
         index = max(0, min(index, len(ids)))
-        ids.insert(index, account_id)
+        ids[index:index] = list(account_ids)
         self._store.reorder_accounts(ids)
         self._refresh_accounts()
+        target = (
+            "未分组"
+            if group_id is None
+            else next(
+                (str(g["name"]) for g in self._store.list_groups() if g["id"] == group_id),
+                "",
+            )
+        )
+        self._show_toast(
+            f"已把 {len(account_ids)} 个账号移到「{target}」"
+            if len(account_ids) > 1
+            else f"{self._store.get_account(account_ids[0])['nickname']} → 「{target}」"
+        )
 
     def _on_group_dropped(self, ordered_ids: list[int]) -> None:
         if not ordered_ids:
             return
+        self._push_undo()
         self._store.reorder_groups(ordered_ids)
         self._refresh_accounts()
         self._show_toast("分组顺序已保存")
@@ -1790,21 +2195,18 @@ class MainWindow(QMainWindow):
         self._session_count.setText(
             f"已开会话 {count} / {MAX_SESSIONS} · 独立 Cookie"
         )
-        self._close_all_button.setEnabled(count > 0)
-        offline = self._offline_account_ids()
-        if self._batch_login_active:
-            self._login_all_button.setText("登录中…")
-            self._login_all_button.setEnabled(False)
-        else:
-            self._login_all_button.setText("全部登录" if offline else "全部已登录")
-            self._login_all_button.setEnabled(bool(offline))
+        self._refresh_batch_labels()
 
     def _offline_account_ids(self) -> list[int]:
+        selected = set(self._selected_ids())
         result: list[int] = []
         for account in self._store.list_accounts():
-            session = self._sessions.get(account["id"])
+            account_id = int(account["id"])
+            if selected and account_id not in selected:
+                continue
+            session = self._sessions.get(account_id)
             if session is None or session.state == STATE_OFFLINE:
-                result.append(int(account["id"]))
+                result.append(account_id)
         return result
 
     def _active_session(self) -> AccountSession | None:
@@ -1869,12 +2271,7 @@ class MainWindow(QMainWindow):
         self._refresh_batch_eval_button()
 
     def _refresh_batch_eval_button(self) -> None:
-        targets = [
-            s
-            for s in self._sessions.values()
-            if s.state == STATE_ONLINE and not s.is_busy
-        ]
-        self._batch_eval_button.setEnabled(bool(targets))
+        self._batch_eval_button.setEnabled(bool(self._batch_eval_targets()))
 
     # ------------------------------------------------------------------ 登录
     def _open_and_login(self) -> None:
@@ -1913,8 +2310,11 @@ class MainWindow(QMainWindow):
         if self._batch_login_active:
             return
         targets = self._offline_account_ids()
+        chosen = len(self._selected_ids())
         if not targets:
-            self._show_toast("所有账号都已登录")
+            self._show_toast(
+                "选中的账号都已登录" if chosen else "所有账号都已登录"
+            )
             return
         available = MAX_SESSIONS - len(self._sessions)
         if available <= 0:
@@ -1928,9 +2328,9 @@ class MainWindow(QMainWindow):
             targets = targets[:available]
         answer = QMessageBox.question(
             self,
-            "全部登录",
-            f"将使用已保存的密码依次登录 {len(targets)} 个账号。\n"
-            "每个账号会建立独立会话，登录后可切换使用。",
+            "登录选中账号" if chosen else "全部登录",
+            f"将使用已保存的密码依次登录{('选中的 ' if chosen else '')}"
+            f"{len(targets)} 个账号。\n每个账号会建立独立会话，登录后可切换使用。",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -2058,18 +2458,29 @@ class MainWindow(QMainWindow):
             return
         session.start_evaluation(auto_start=True)
 
-    def _batch_evaluate(self) -> None:
-        targets = [
-            s
-            for s in self._sessions.values()
-            if s.state == STATE_ONLINE and not s.is_busy
+    def _batch_eval_targets(self) -> list[AccountSession]:
+        selected = set(self._selected_ids())
+        return [
+            session
+            for session in self._sessions.values()
+            if session.state == STATE_ONLINE
+            and not session.is_busy
+            and (not selected or session.account_id in selected)
         ]
+
+    def _batch_evaluate(self) -> None:
+        targets = self._batch_eval_targets()
+        chosen = len(self._selected_ids())
         if not targets:
-            self._show_toast("没有空闲的已登录账号")
+            self._show_toast(
+                "选中的账号里没有空闲的已登录账号"
+                if chosen
+                else "没有空闲的已登录账号"
+            )
             return
         names = "、".join(s.nickname for s in targets)
         box = QMessageBox(self)
-        box.setWindowTitle("批量评教")
+        box.setWindowTitle("批量评教选中账号" if chosen else "批量评教")
         box.setIcon(QMessageBox.Icon.Warning)
         box.setText(
             f"将为以下 {len(targets)} 个账号同时启动评教：\n{names}\n\n"
@@ -2301,14 +2712,24 @@ class MainWindow(QMainWindow):
         self._show_toast("会话已关闭，Cookie 已清除")
 
     def _close_all_sessions(self) -> None:
-        count = len(self._sessions)
+        selected = set(self._selected_ids())
+        targets = [
+            account_id
+            for account_id in self._sessions
+            if not selected or account_id in selected
+        ]
+        count = len(targets)
         if not count:
-            self._show_toast("当前没有打开的会话")
+            self._show_toast(
+                "选中的账号没有打开的会话" if selected else "当前没有打开的会话"
+            )
             return
-        busy = sum(1 for session in self._sessions.values() if session.is_busy)
-        text, warning = close_all_prompt(count, busy)
+        busy = sum(
+            1 for account_id in targets if self._sessions[account_id].is_busy
+        )
+        text, warning = close_all_prompt(count, busy, scoped=bool(selected))
         box = QMessageBox(self)
-        box.setWindowTitle("批量关闭会话？")
+        box.setWindowTitle("关闭选中会话？" if selected else "批量关闭会话？")
         box.setIcon(
             QMessageBox.Icon.Warning if warning else QMessageBox.Icon.Question
         )
@@ -2328,12 +2749,16 @@ class MainWindow(QMainWindow):
         self._batch_login_current_id = None
         self._batch_eval_active = False
 
-        for account_id in list(self._sessions):
+        for account_id in targets:
             session = self._sessions.pop(account_id)
             self._stack.removeWidget(session.view)
             session.close()
-        self._active_account_id = None
-        self._stack.setCurrentWidget(self._welcome)
+        if self._active_account_id not in self._sessions:
+            self._active_account_id = None
+        if self._active_account_id is None:
+            self._stack.setCurrentWidget(self._welcome)
+        else:
+            self._stack.setCurrentWidget(self._sessions[self._active_account_id].view)
         self._page_url.clear()
         self._refresh_accounts()
         self._refresh_header()

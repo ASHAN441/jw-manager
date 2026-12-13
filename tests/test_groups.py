@@ -151,11 +151,11 @@ class AccountTreeDragTest(unittest.TestCase):
         self._add_ungrouped([31])
         self._app.processEvents()
 
-        self.account_drops: list[tuple[int, object, int]] = []
+        self.account_drops: list[tuple[list[int], object, int]] = []
         self.group_drops: list[list[int]] = []
-        self.tree.account_dropped.connect(
-            lambda account_id, group_id, index: self.account_drops.append(
-                (account_id, group_id, index)
+        self.tree.accounts_dropped.connect(
+            lambda account_ids, group_id, index: self.account_drops.append(
+                (account_ids, group_id, index)
             )
         )
         self.tree.group_dropped.connect(self.group_drops.append)
@@ -199,11 +199,12 @@ class AccountTreeDragTest(unittest.TestCase):
         return self.tree.visualItemRect(item).center().y() + delta
 
     def _send(self, kind, y: float, buttons) -> None:
-        pos = QPointF(30, y)
+        # x 要落在勾选框区域右侧，否则会被当成「点方框」
+        pos = QPointF(90, y)
         event = QMouseEvent(
             kind,
             pos,
-            self.tree.viewport().mapToGlobal(QPoint(30, int(y))),
+            self.tree.viewport().mapToGlobal(QPoint(90, int(y))),
             Qt.MouseButton.LeftButton,
             buttons,
             Qt.KeyboardModifier.NoModifier,
@@ -227,7 +228,7 @@ class AccountTreeDragTest(unittest.TestCase):
         second_group = self.tree.topLevelItem(1)
 
         self._drag(account, self._y(second_group.child(0)) - 6)
-        self.assertEqual(self.account_drops, [(11, 2, 0)])
+        self.assertEqual(self.account_drops, [([11], 2, 0)])
 
     def test_drag_account_to_ungrouped(self) -> None:
         first_group = self.tree.topLevelItem(0)
@@ -236,7 +237,7 @@ class AccountTreeDragTest(unittest.TestCase):
         self._drag(account, self._y(ungrouped) + 12)
         self.assertEqual(len(self.account_drops), 1)
         self.assertIsNone(self.account_drops[0][1])
-        self.assertEqual(self.account_drops[0][0], 12)
+        self.assertEqual(self.account_drops[0][0], [12])
 
     def test_drag_group_reorders(self) -> None:
         first_group = self.tree.topLevelItem(0)
@@ -310,7 +311,7 @@ class MainWindowGroupTest(unittest.TestCase):
         self.assertEqual(tree.topLevelItem(1).childCount(), 1)
 
     def test_account_dropped_moves_and_reorders(self) -> None:
-        self.window._on_account_dropped(self.loose, self.group, 0)
+        self.window._on_accounts_dropped([self.loose], self.group, 0)
         self.assertEqual(self.store.get_account(self.loose)["group_id"], self.group)
         self.assertEqual(
             [a["id"] for a in self.store.list_accounts_in_group(self.group)],
@@ -379,10 +380,7 @@ class MainWindowGroupTest(unittest.TestCase):
         self.assertFalse(header.isExpanded())
 
     def test_click_account_activates(self) -> None:
-        tree = self.window._account_list
-        item = tree.item_for_account(self.loose)
-        self._app.processEvents()
-        self.window._on_account_clicked(item)  # 激活是延后一拍的
+        self.window._on_account_activated(self.loose)  # 激活是延后一拍的
         for _ in range(4):
             self._app.processEvents()
         self.assertEqual(self.window._active_account_id, self.loose)

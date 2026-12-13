@@ -220,6 +220,38 @@ class AccountStore:
                 [(index + 1, group_id) for index, group_id in enumerate(ordered_ids)],
             )
 
+    def layout_snapshot(self) -> dict:
+        """记录当前分组与排序，供「撤销」恢复。"""
+        accounts = self._conn.execute(
+            "SELECT id, group_id, sort_index FROM accounts"
+        ).fetchall()
+        groups = self._conn.execute(
+            "SELECT id, sort_index FROM groups"
+        ).fetchall()
+        return {
+            "accounts": [
+                (int(row["id"]), row["group_id"], int(row["sort_index"]))
+                for row in accounts
+            ],
+            "groups": [(int(row["id"]), int(row["sort_index"])) for row in groups],
+        }
+
+    def restore_layout(self, snapshot: dict) -> None:
+        """恢复 layout_snapshot 的结果；指向已删除分组的账号回落到未分组。"""
+        existing = {g["id"] for g in self.list_groups()}
+        with self._conn:
+            for account_id, group_id, sort_index in snapshot.get("accounts", []):
+                target = group_id if group_id in existing else None
+                self._conn.execute(
+                    "UPDATE accounts SET group_id = ?, sort_index = ? WHERE id = ?",
+                    (target, sort_index, account_id),
+                )
+            for group_id, sort_index in snapshot.get("groups", []):
+                self._conn.execute(
+                    "UPDATE groups SET sort_index = ? WHERE id = ?",
+                    (sort_index, group_id),
+                )
+
     def set_account_group(self, account_id: int, group_id: int | None) -> None:
         self._conn.execute(
             "UPDATE accounts SET group_id = ? WHERE id = ?", (group_id, account_id)
