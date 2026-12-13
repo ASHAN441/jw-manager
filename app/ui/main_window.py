@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import html
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QRectF, QRegularExpression, QSize, Qt, QTimer, QUrl, Signal
@@ -69,6 +70,8 @@ from ..web import DEFAULT_LOGIN_URL, SYSTEM_URLS, external_login_url
 
 MAX_SESSIONS = 5
 DRAG_THRESHOLD = 4
+AUTO_SCROLL_EDGE = 14
+AUTO_SCROLL_INTERVAL = 0.08
 HINT_TEXT = (
     "已登录会话会保留；关闭会话才清除 Cookie。"
     "每会话约 150–250MB，建议 ≤ 5 个。"
@@ -648,6 +651,7 @@ class AccountListWidget(QListWidget):
         self._grab_offset = 0.0
         self._dragging = False
         self._cancelled = False
+        self._last_scroll = 0.0
         self._from_row = -1
         self._ghost: DragGhost | None = None
         self._line: QFrame | None = None
@@ -776,13 +780,20 @@ class AccountListWidget(QListWidget):
             self._line.raise_()
 
     def _auto_scroll(self, y: float) -> None:
+        """贴边滚动：一次只挪一行，并且限速，避免一拖就冲到列表尽头。"""
         bar = self.verticalScrollBar()
         if bar.maximum() <= bar.minimum():
             return
-        if y < 16:
-            bar.setValue(bar.value() - 8)
-        elif y > self.viewport().height() - 16:
-            bar.setValue(bar.value() + 8)
+        now = time.monotonic()
+        if now - self._last_scroll < AUTO_SCROLL_INTERVAL:
+            return
+        if y < AUTO_SCROLL_EDGE:
+            bar.setValue(bar.value() - 1)
+        elif y > self.viewport().height() - AUTO_SCROLL_EDGE:
+            bar.setValue(bar.value() + 1)
+        else:
+            return
+        self._last_scroll = now
 
     def _finish_drag(self) -> None:
         if self._ghost is not None:
@@ -799,6 +810,7 @@ class AccountListWidget(QListWidget):
             self.unsetCursor()
         self._dragging = False
         self._cancelled = False
+        self._last_scroll = 0.0
         self._from_row = -1
 
 
@@ -1301,8 +1313,12 @@ class MainWindow(QMainWindow):
 
     def _apply_account_order(self, ordered_ids: list[int]) -> None:
         """拖动松手后把新顺序写库并重建列表，会话与任务都不受影响。"""
+        # 重建列表会把当前项滚进视野，这里记住原滚动位置再还原，
+        # 否则拖完会“弹”到激活账号所在的位置（常在列表末尾）。
+        scroll = self._account_list.verticalScrollBar().value()
         self._store.reorder_accounts(ordered_ids)
         self._refresh_accounts()
+        self._account_list.verticalScrollBar().setValue(scroll)
         self._show_toast("账号顺序已保存")
 
     def _update_row(self, account_id: int) -> None:

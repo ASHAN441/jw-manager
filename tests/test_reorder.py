@@ -20,7 +20,11 @@ from PySide6.QtWidgets import (  # noqa: E402
 )
 
 from app.storage import AccountStore  # noqa: E402
-from app.ui.main_window import AccountListWidget, _reordered_ids  # noqa: E402
+from app.ui.main_window import (  # noqa: E402
+    AccountListWidget,
+    MainWindow,
+    _reordered_ids,
+)
 
 
 class _PlainEncryptor:
@@ -222,6 +226,63 @@ class AccountListDragTest(unittest.TestCase):
         self._send(QMouseEvent.Type.MouseMove, self._y(2), Qt.MouseButton.LeftButton)
         self._send(QMouseEvent.Type.MouseButtonRelease, -60, Qt.MouseButton.NoButton)
         self.assertEqual(self.received, [])
+
+
+class MainWindowReorderScrollTest(unittest.TestCase):
+    """拖完不该跳滚动位置：激活账号在列表末尾时最容易暴露。"""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._app = QApplication.instance() or QApplication([])
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.store = AccountStore(
+            Path(self._tmp.name) / "accounts.db", _PlainEncryptor()
+        )
+        self.addCleanup(self.store.close)
+        ids = [
+            self.store.add_account(f"账号{index:02d}", f"u{index}", "pw")
+            for index in range(1, 13)
+        ]
+        self.store.set_active_account_id(ids[-1])  # 激活最后一个账号
+        self.window = MainWindow(self.store)
+        self.addCleanup(self.window.close)
+        self.window.resize(900, 700)
+        self.window.show()
+        self._app.processEvents()
+
+    def test_reorder_keeps_scroll_position(self) -> None:
+        bar = self.window._account_list.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 0, "列表要能滚动才能验证这个问题")
+        bar.setValue(0)
+        self._app.processEvents()
+
+        order = [account["id"] for account in self.store.list_accounts()]
+        # 只把第一行挪到第三位，激活账号（末尾）位置不变：
+        # 若刷新时滚到当前项，视图会跳到最下方，这里必须保持 0
+        order.insert(2, order.pop(0))
+        self.window._apply_account_order(order)
+        self._app.processEvents()
+
+        self.assertEqual(bar.value(), 0, "排序后视图不应滚动到激活账号所在位置")
+        self.assertEqual(
+            [account["id"] for account in self.store.list_accounts()], order
+        )
+
+    def test_reorder_keeps_middle_scroll_position(self) -> None:
+        bar = self.window._account_list.verticalScrollBar()
+        middle = bar.maximum() // 2
+        bar.setValue(middle)
+        self._app.processEvents()
+
+        order = [account["id"] for account in self.store.list_accounts()]
+        order = order[1:] + order[:1]
+        self.window._apply_account_order(order)
+        self._app.processEvents()
+
+        self.assertEqual(bar.value(), middle)
 
 
 if __name__ == "__main__":
