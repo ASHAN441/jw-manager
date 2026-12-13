@@ -768,7 +768,7 @@ class AccountTree(QTreeWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setHeaderHidden(True)
-        self.setIndentation(14)
+        self.setIndentation(18)
         self.setRootIsDecorated(False)
         self.setUniformRowHeights(False)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -780,6 +780,12 @@ class AccountTree(QTreeWidget):
             " background:#ffffff; }"
             "QTreeWidget#accountTree::item { padding:0px; margin:0px; border:none; }"
             "QTreeWidget#accountTree::item:selected { background:transparent; }"
+            "QTreeWidget#accountTree QScrollBar:vertical { width:8px; background:transparent;"
+            " margin:2px; }"
+            "QTreeWidget#accountTree QScrollBar::handle:vertical { background:#dfe3e8;"
+            " border-radius:3px; min-height:24px; }"
+            "QTreeWidget#accountTree QScrollBar::add-line,"
+            " QTreeWidget#accountTree QScrollBar::sub-line { height:0px; }"
         )
         self.setObjectName("accountTree")
 
