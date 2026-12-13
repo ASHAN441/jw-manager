@@ -615,6 +615,8 @@ class DragGhost(QFrame):
         path = QPainterPath()
         path.addRoundedRect(QRectF(1, 1, size.width() - 2, size.height() - 2), 9, 9)
         painter.setClipPath(path)
+        # 先铺一层不透明白底：非激活行本身是透明背景，否则浮起时会只剩文字
+        painter.fillPath(path, QColor("#ffffff"))
         painter.setOpacity(0.97)
         painter.drawPixmap(0, 0, pixmap)
         painter.setClipping(False)
