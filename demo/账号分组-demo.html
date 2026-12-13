@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>教务系统管理器 · 账号分组 Demo</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --line: #e6e8eb;
+    --text: #1f2329;
+    --muted: #6b7280;
+    --faint: #9ca3af;
+    --primary: #2563eb;
+    --primary-dark: #1d4ed8;
+    --green: #16a34a;
+    --orange: #c2410c;
+    --orange-soft: #fff1e8;
+    --orange-line: #f3c3a6;
+    --green-soft: #e9f7ef;
+    --blue-soft: #e0ebff;
+    --danger: #b91c1c;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: #dfe3e8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text);
+    font-family: "得意黑", "Smiley Sans", "Microsoft YaHei", "SimHei", sans-serif;
+  }
+  button, input { font-family: inherit; color: inherit; }
+  .window {
+    position: relative;
+    width: min(1240px, calc(100vw - 40px));
+    height: min(820px, calc(100vh - 40px));
+    min-height: 660px;
+    background: var(--bg);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    box-shadow: 0 24px 70px rgba(15, 23, 42, .28);
+  }
+
+  /* ---------- 左侧栏 ---------- */
+  .sidebar {
+    width: 352px;
+    flex: 0 0 352px;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    padding: 10px 10px 8px;
+    gap: 6px;
+    min-height: 0;
+    position: relative;
+  }
+  .search-row { display: flex; gap: 6px; }
+  .search {
+    flex: 1;
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+    font-size: 11px;
+    outline: none;
+  }
+  .search:focus { border-color: #b9cdfb; }
+  .search::placeholder { color: var(--faint); }
+  .newgroup {
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+    font-size: 10.5px;
+    white-space: nowrap;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .newgroup:hover { background: #f3f4f6; border-color: #d6dae1; }
+
+  .session-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 9.5px;
+    color: var(--muted);
+    padding: 0 2px;
+  }
+  .link {
+    border: none; background: transparent; color: var(--primary);
+    font-size: 10px; padding: 0; cursor: pointer;
+  }
+  .link:hover { color: var(--primary-dark); text-decoration: underline; }
+
+  /* ---------- 组与账号 ---------- */
+  .tree {
+    height: 384px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff;
+    overflow-y: auto;
+    padding: 4px 4px 6px;
+  }
+  .tree::-webkit-scrollbar { width: 6px; }
+  .tree::-webkit-scrollbar-thumb { background: #dfe3e8; border-radius: 3px; }
+
+  .group { margin-bottom: 2px; }
+  .group-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 6px;
+    border-radius: 6px;
+    cursor: pointer;
+    user-select: none;
+    position: relative;
+  }
+  .group-head:hover { background: #f4f6fa; }
+  .group-head.drop-target { background: #eef4ff; box-shadow: inset 0 0 0 1px #b9cdfb; }
+  .chev {
+    width: 12px; height: 12px; flex: 0 0 auto;
+    display: grid; place-items: center;
+    color: #8b96a6;
+    transition: transform .16s ease;
+  }
+  .group.collapsed .chev { transform: rotate(-90deg); }
+  .folder { width: 14px; height: 14px; flex: 0 0 auto; color: #b98a2e; }
+  .group-name {
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 0 1 auto;
+  }
+  .group-count {
+    font-size: 9px;
+    color: var(--muted);
+    background: #f3f4f6;
+    border-radius: 8px;
+    padding: 1px 5px;
+    flex: 0 0 auto;
+  }
+  .group-meta { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .group-online { font-size: 9px; color: #15803d; }
+  .ghost-btn {
+    border: none; background: transparent; color: var(--faint);
+    width: 18px; height: 18px; line-height: 1; border-radius: 4px;
+    cursor: pointer; font-size: 12px; padding: 0;
+    opacity: 0;
+  }
+  .group-head:hover .ghost-btn { opacity: 1; }
+  .ghost-btn:hover { background: #e9edf3; color: var(--text); }
+
+  .group-body { padding: 1px 0 2px 0; overflow: hidden; }
+  .group-body.collapsing { transition: max-height .18s ease; }
+  .group.collapsed .group-body { display: none; }
+
+  .acct {
+    height: 46px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 7px 0 22px;
+    border-radius: 6px;
+    cursor: pointer;
+    user-select: none;
+    background: #fff;
+    position: relative;
+  }
+  .acct:hover { background: #f8fbff; }
+  .acct.active { background: #eef4ff; box-shadow: inset 0 0 0 1px #c7d8ff; }
+  .acct.dragging {
+    position: absolute; z-index: 30;
+    border-radius: 7px;
+    border: 1px solid #b9d0f8;
+    box-shadow: 0 12px 26px rgba(15, 23, 42, .22), 0 2px 6px rgba(15,23,42,.12);
+    pointer-events: none;
+    background: #fff;
+  }
+  .acct.dimmed { opacity: .4; }
+  .avatar {
+    width: 27px; height: 27px; border-radius: 14px;
+    background: var(--blue-soft); color: var(--primary-dark);
+    display: grid; place-items: center;
+    font-size: 10.5px; font-weight: 600; flex: 0 0 auto;
+  }
+  .acct.active .avatar { background: #2563eb; color: #fff; }
+  .acct-meta { min-width: 0; flex: 1; }
+  .acct-name {
+    font-size: 11.5px; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .acct-id { font-size: 9px; color: var(--muted); margin-top: 1px; }
+  .chip {
+    font-size: 8.5px; padding: 2px 6px; border-radius: 9px;
+    background: #f3f4f6; color: var(--muted); flex: 0 0 auto;
+  }
+  .chip.online { background: var(--green-soft); color: #15803d; }
+  .chip.running { background: var(--orange-soft); color: var(--orange); }
+  .chip.logging { background: var(--blue-soft); color: var(--primary-dark); }
+  .grip {
+    width: 9px; height: 13px; flex: 0 0 auto;
+    background-image: radial-gradient(#cfd6df 1px, transparent 1.4px);
+    background-size: 5px 5px;
+    opacity: 0; transition: opacity .12s;
+  }
+  .acct:hover .grip { opacity: 1; }
+
+  .ph {
+    height: 46px; position: relative; border-radius: 6px;
+    background: #f2f7ff; margin: 0 0 0 0;
+  }
+  .ph i {
+    position: absolute; left: 6px; right: 6px; top: 50%; height: 2px;
+    background: var(--primary); border-radius: 1px;
+    transform: translateY(-1px); z-index: 45;
+    box-shadow: 0 0 0 3px rgba(37,99,235,.12);
+  }
+  .gph { height: 28px; border-radius: 6px; background: #f2f7ff; position: relative; }
+  .gph i {
+    position: absolute; left: 6px; right: 6px; top: 50%; height: 2px;
+    background: var(--primary); border-radius: 1px; transform: translateY(-1px);
+    box-shadow: 0 0 0 3px rgba(37,99,235,.12);
+  }
+
+  /* 未分组：虚线框，永远排最后 */
+  .group.ungrouped .group-head { border: 1px dashed #d8dde5; background: #fcfdfe; }
+  .group.ungrouped .group-head.drop-target { background: #eef4ff; }
+  .group.ungrouped .folder { color: #9aa4b2; }
+  .group.ungrouped .group-name { color: #5b6472; font-weight: 500; }
+  .group.ungrouped .group-body { min-height: 8px; }
+  .group.ungrouped .empty-tip {
+    font-size: 9.5px; color: var(--faint); padding: 6px 0 8px 22px;
+  }
+
+  .spacer { flex: 1 1 auto; min-height: 0; }
+  .hint {
+    background: #f8fafc; border: 1px solid var(--line); border-radius: 7px;
+    padding: 5px 7px; font-size: 9.5px; line-height: 1.45; color: var(--muted);
+  }
+  .hint.warn { color: var(--orange); background: var(--orange-soft); border-color: var(--orange-line); }
+
+  .btn {
+    height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px;
+    background: #fff; font-size: 11px; display: flex; align-items: center;
+    justify-content: center; cursor: pointer; white-space: nowrap;
+  }
+  .btn:hover { background: #f3f4f6; }
+  .btn.primary { background: var(--primary); border-color: transparent; color: #fff; font-weight: 600; }
+  .btn.export { background: var(--green); border-color: transparent; color: #fff; font-weight: 600; }
+  .btn.eval { background: var(--orange); border-color: transparent; color: #fff; font-weight: 600; }
+  .btn.batch { background: var(--orange-soft); border-color: var(--orange-line); color: var(--orange); font-weight: 600; }
+  .btn.danger { background: #fff; border-color: #f0c6c6; color: var(--danger); font-weight: 600; }
+  .row { display: flex; gap: 6px; }
+  .row > .g3 { flex: 3; }
+  .row > .g2 { flex: 2; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+
+  /* 组菜单 */
+  .menu {
+    position: absolute; z-index: 60; min-width: 132px;
+    background: #fff; border: 1px solid var(--line); border-radius: 8px;
+    box-shadow: 0 10px 26px rgba(15,23,42,.16); padding: 4px;
+    display: none;
+  }
+  .menu.show { display: block; }
+  .menu button {
+    display: block; width: 100%; text-align: left;
+    border: none; background: transparent; border-radius: 6px;
+    font-size: 11px; padding: 6px 8px; cursor: pointer;
+  }
+  .menu button:hover { background: #f3f4f6; }
+  .menu button.danger { color: var(--danger); }
+  .menu .sep { height: 1px; background: #eef1f5; margin: 3px 2px; }
+
+  .rename-input {
+    font-size: 11.5px; font-weight: 600;
+    border: 1px solid #b9cdfb; border-radius: 5px;
+    padding: 1px 5px; outline: none; width: 150px;
+  }
+
+  .toast {
+    position: absolute; left: 50%; bottom: 18px; transform: translate(-50%, 8px);
+    background: #1f2329; color: #fff; font-size: 10.5px;
+    padding: 6px 11px; border-radius: 7px; opacity: 0; pointer-events: none;
+    transition: opacity .18s, transform .18s; max-width: 300px; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; z-index: 80;
+  }
+  .toast.show { opacity: .96; transform: translate(-50%, 0); }
+
+  /* ---------- 右侧说明 ---------- */
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .topbar {
+    height: 54px; background: #fff; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 9px; padding: 0 12px;
+  }
+  .topbar .avatar { width: 34px; height: 34px; border-radius: 17px; font-size: 12px; }
+  .topbar .who { display: flex; flex-direction: column; gap: 1px; }
+  .topbar .who b { font-size: 14px; font-weight: 600; }
+  .topbar .who span { font-size: 10.5px; color: var(--muted); }
+  .topbar .chip { font-size: 10px; padding: 3px 8px; }
+  .topbar .btn { margin-left: auto; min-height: 28px; font-size: 10.5px; }
+
+  .doc { padding: 20px 26px; overflow-y: auto; }
+  .doc h1 { font-size: 19px; font-weight: 600; margin: 0 0 4px; }
+  .doc .sub { font-size: 11.5px; color: var(--muted); margin-bottom: 14px; }
+  .card {
+    background: #fff; border: 1px solid var(--line); border-radius: 10px;
+    padding: 13px 15px; margin-bottom: 10px;
+  }
+  .card h2 { font-size: 12.5px; font-weight: 600; margin: 0 0 9px; display: flex; align-items: center; gap: 7px; }
+  .idx {
+    width: 18px; height: 18px; border-radius: 9px;
+    background: var(--blue-soft); color: var(--primary-dark);
+    font-size: 10px; display: grid; place-items: center; flex: 0 0 auto;
+  }
+  .card p { font-size: 11.5px; line-height: 1.72; color: #374151; margin: 0 0 7px; }
+  .card p:last-child { margin-bottom: 0; }
+  code {
+    font-family: Consolas, "SFMono-Regular", monospace; font-size: 10.5px;
+    background: #f3f4f6; padding: 1px 5px; border-radius: 4px;
+  }
+  .rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .rules li { font-size: 11.5px; line-height: 1.6; color: #374151; display: flex; gap: 8px; }
+  .rules li b { font-weight: 600; color: var(--text); }
+  .rules .dot { width: 5px; height: 5px; border-radius: 3px; background: #c7cfd9; margin-top: 8px; flex: 0 0 auto; }
+  .kbd { font-size: 9.5px; color: var(--faint); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; }
+  .qlist { margin: 0; padding-left: 18px; }
+  .qlist li { font-size: 11.5px; line-height: 1.75; color: #374151; }
+  .qlist li b { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="window">
+
+  <aside class="sidebar" id="sidebar">
+    <div class="search-row">
+      <input class="search" id="search" placeholder="搜索昵称或用户名…">
+      <button class="newgroup" id="newGroupBtn">＋ 新建分组</button>
+    </div>
+    <div class="session-line">
+      <span id="sessionCount">已开会话 3 / 5 · 独立 Cookie</span>
+      <button class="link">全部登录</button>
+    </div>
+
+    <div class="tree" id="tree">
+      <section class="group" data-group="g1" data-name="22级 · 软件工程">
+        <div class="group-head">
+          <span class="chev">▾</span>
+          <svg class="folder" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M1.5 3.5A1.5 1.5 0 0 1 3 2h3l1.5 1.5H13A1.5 1.5 0 0 1 14.5 5v7A1.5 1.5 0 0 1 13 13.5H3A1.5 1.5 0 0 1 1.5 12V3.5Z"/></svg>
+          <span class="group-name">22级 · 软件工程</span>
+          <span class="group-count" data-count>3</span>
+          <span class="group-meta">
+            <span class="group-online" data-online>2 已登录</span>
+            <button class="ghost-btn" data-menu title="分组操作">⋯</button>
+          </span>
+        </div>
+        <div class="group-body"></div>
+      </section>
+
+      <section class="group" data-group="g2" data-name="23级 · 计算机">
+        <div class="group-head">
+          <span class="chev">▾</span>
+          <svg class="folder" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M1.5 3.5A1.5 1.5 0 0 1 3 2h3l1.5 1.5H13A1.5 1.5 0 0 1 14.5 5v7A1.5 1.5 0 0 1 13 13.5H3A1.5 1.5 0 0 1 1.5 12V3.5Z"/></svg>
+          <span class="group-name">23级 · 计算机</span>
+          <span class="group-count" data-count>2</span>
+          <span class="group-meta">
+            <span class="group-online" data-online>1 已登录</span>
+            <button class="ghost-btn" data-menu title="分组操作">⋯</button>
+          </span>
+        </div>
+        <div class="group-body"></div>
+      </section>
+
+      <section class="group ungrouped" data-group="none" data-name="未分组">
+        <div class="group-head">
+          <span class="chev">▾</span>
+          <svg class="folder" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M1.5 3.5A1.5 1.5 0 0 1 3 2h3l1.5 1.5H13A1.5 1.5 0 0 1 14.5 5v7A1.5 1.5 0 0 1 13 13.5H3A1.5 1.5 0 0 1 1.5 12V3.5Z"/></svg>
+          <span class="group-name">未分组</span>
+          <span class="group-count" data-count>0</span>
+          <span class="group-meta">
+            <button class="ghost-btn" data-menu title="分组操作">⋯</button>
+          </span>
+        </div>
+        <div class="group-body"></div>
+      </section>
+    </div>
+
+    <div class="spacer"></div>
+    <div class="hint" id="hint">拖动账号可在分组之间移动；拖动分组标题可调整分组顺序。</div>
+
+    <div class="row">
+      <button class="btn primary g3">打开并登录</button>
+      <button class="btn g2">浏览器登录</button>
+    </div>
+    <div class="grid3">
+      <button class="btn">复制用户名</button>
+      <button class="btn">复制密码</button>
+      <button class="btn">添加</button>
+      <button class="btn">编辑</button>
+      <button class="btn">删除</button>
+      <button class="btn">导入 CSV</button>
+    </div>
+    <button class="btn export">导出课表</button>
+    <button class="btn eval">评教</button>
+    <button class="btn batch">批量评教（已登录账号）</button>
+    <button class="btn danger">批量关闭会话</button>
+    <button class="btn">关于</button>
+
+    <div class="menu" id="groupMenu">
+      <button data-act="rename">重命名分组</button>
+      <div class="sep"></div>
+      <button data-act="delete" class="danger">删除分组</button>
+    </div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div class="avatar" id="topAvatar">张</div>
+      <div class="who">
+        <b id="topName">张传山</b>
+        <span id="topId">2023123456 · 22级 · 软件工程</span>
+      </div>
+      <span class="chip online">已登录</span>
+      <span class="chip">独立会话</span>
+      <button class="btn">关闭会话</button>
+    </div>
+
+    <div class="doc">
+      <h1>账号分组（像文件夹一样）</h1>
+      <div class="sub">左边试试：拖动账号跨分组移动、拖动分组标题换顺序、点分组名折叠、⋯ 菜单重命名或删除。</div>
+
+      <div class="card">
+        <h2><span class="idx">1</span>结构：一层分组，不做嵌套</h2>
+        <ul class="rules">
+          <li><span class="dot"></span><div><b>分组下面直接是账号</b>，不支持组里再套组——20 个人用一层足够，嵌套会把「全部登录 / 批量评教」的目标范围搞得很模糊。</div></li>
+          <li><span class="dot"></span><div><b>未分组永远排在最后</b>，虚线样式，默认收容所有没有指定分组的账号（包括现在库里的老账号）。</div></li>
+          <li><span class="dot"></span><div>分组标题上显示<b>账号数</b>和<b>在线数</b>；折叠后这两个数字仍然在，不用展开就能知道哪些组有活会话。</div></li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2><span class="idx">2</span>账号怎么进组</h2>
+        <ul class="rules">
+          <li><span class="dot"></span><div><b>拖进组</b>：把账号拖到任意分组标题或该组内的任意位置，松手即入组；拖动时蓝色插入线指示落点，跨组时目标分组标题会高亮。</div></li>
+          <li><span class="dot"></span><div><b>拖进折叠的组</b>：直接把行拖到折叠的分组标题上，账号加到该组末尾，松手后组不会自动展开（避免列表跳动）。</div></li>
+          <li><span class="dot"></span><div><b>批量移动</b>：右键菜单里「移动到分组」可多选批量移动（demo 里先留作后续，见下方待确认）。</div></li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2><span class="idx">3</span>分组的增删改</h2>
+        <ul class="rules">
+          <li><span class="dot"></span><div><b>新建</b>：搜索框右侧「＋ 新建分组」，默认名字「新建分组」并直接进入重命名状态。</div></li>
+          <li><span class="dot"></span><div><b>重命名</b>：⋯ → 重命名，就地变成输入框，<span class="kbd">Enter</span> 保存、<span class="kbd">Esc</span> 取消；重名会被拒绝。</div></li>
+          <li><span class="dot"></span><div><b>删除</b>：只删分组本身，组内账号<b>回到「未分组」</b>；确认框会写明「N 个账号会移到未分组」。会话和任务不受影响。</div></li>
+          <li><span class="dot"></span><div><b>排序</b>：拖动分组标题上下移动，只影响显示顺序；「未分组」不可拖动、不可删除。</div></li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2><span class="idx">4</span>和已有功能的关系</h2>
+        <ul class="rules">
+          <li><span class="dot"></span><div><b>搜索</b>：命中时自动展开所在分组、隐藏空组，并高亮关键词；搜索状态下禁止拖动（沿用现在的规则）。</div></li>
+          <li><span class="dot"></span><div><b>全部登录 / 批量评教 / 批量关闭</b>：仍然作用于<b>所有账号</b>，不按分组过滤；如果想只对某个组操作，后续可以加「组内批量」。</div></li>
+          <li><span class="dot"></span><div><b>添加 / CSV 导入</b>：默认进「未分组」；如果当时左侧选中了某个分组，就进那个组（demo 采用后者）。</div></li>
+          <li><span class="dot"></span><div><b>数据</b>：新增 `groups` 表（id / name / sort_index），`accounts` 加 `group_id`；老库升级时全部落到未分组，账号顺序保持现在的 `sort_index`。</div></li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2><span class="idx">5</span>需要你拍板的几点</h2>
+        <ul class="qlist">
+          <li><b>要不要嵌套分组？</b> demo 按「不嵌套」做，简单且不影响批量操作的范围。</li>
+          <li><b>「全部登录 / 批量评教」是否按分组？</b> 现在设计是作用于全部账号，也可以改成「只对展开的组」或「先选组再执行」。</li>
+          <li><b>删除分组要二次确认吗？</b> demo 里是确认框 + 说明账号去向。</li>
+          <li><b>新建账号默认落哪个组？</b> demo 用「当前选中分组」，另一选择是永远进未分组。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+(function () {
+  const tree = document.getElementById('tree');
+  const search = document.getElementById('search');
+  const menu = document.getElementById('groupMenu');
+  const toastEl = document.getElementById('toast');
+  const hint = document.getElementById('hint');
+  const sessionCount = document.getElementById('sessionCount');
+
+  const ACCOUNTS = [
+    { id: 'a1', name: '张传山', sid: '2023123456', initial: '张', chip: 'online', label: '已登录', group: 'g1', active: true },
+    { id: 'a2', name: '李雷', sid: '2023987654', initial: '李', chip: 'offline', label: '未登录', group: 'g1' },
+    { id: 'a3', name: '韩梅梅', sid: '2023556677', initial: '韩', chip: 'running', label: '评教中', group: 'g1' },
+    { id: 'a4', name: '王老师', sid: '2023001122', initial: '王', chip: 'online', label: '已登录', group: 'g2' },
+    { id: 'a5', name: '赵敏', sid: '2024010088', initial: '赵', chip: 'logging', label: '登录中', group: 'g2' },
+    { id: 'a6', name: '孙悦', sid: '2024020776', initial: '孙', chip: 'offline', label: '未登录', group: 'none' }
+  ];
+
+  let toastTimer = null;
+  function toast(text) {
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+  }
+
+  function accountEl(a) {
+    const el = document.createElement('div');
+    el.className = 'acct' + (a.active ? ' active' : '');
+    el.dataset.id = a.id;
+    el.dataset.name = a.name;
+    el.dataset.sid = a.sid;
+    el.dataset.chip = a.chip;
+    el.innerHTML =
+      '<span class="grip"></span>' +
+      '<div class="avatar">' + a.initial + '</div>' +
+      '<div class="acct-meta"><div class="acct-name">' + a.name + '</div>' +
+      '<div class="acct-id">' + a.sid + '</div></div>' +
+      '<span class="chip ' + (a.chip === 'offline' ? '' : a.chip) + '">' + a.label + '</span>';
+    return el;
+  }
+
+  function roleFor(groupEl, accountId) {
+    const current = null;
+    return current;
+  }
+
+  function render() {
+    tree.querySelectorAll('.group').forEach((g) => {
+      const body = g.querySelector('.group-body');
+      body.innerHTML = '';
+      const gid = g.dataset.group;
+      ACCOUNTS.filter((a) => a.group === gid).forEach((a) => body.appendChild(accountEl(a)));
+      if (g.classList.contains('ungrouped') && !body.children.length) {
+        const tip = document.createElement('div');
+        tip.className = 'empty-tip';
+        tip.textContent = '把账号拖到这里即可移出分组';
+        body.appendChild(tip);
+      }
+      updateGroupMeta(g);
+    });
+  }
+
+  function accountsIn(groupEl) {
+    return [...groupEl.querySelectorAll('.acct')];
+  }
+
+  function updateGroupMeta(groupEl) {
+    const rows = accountsIn(groupEl);
+    const online = rows.filter((r) => r.dataset.chip === 'online' || r.dataset.chip === 'running').length;
+    groupEl.querySelector('[data-count]').textContent = rows.length;
+    const onlineEl = groupEl.querySelector('[data-online]');
+    if (onlineEl) {
+      onlineEl.textContent = online ? online + ' 已登录' : '';
+    }
+    const name = groupEl.dataset.name;
+    groupEl.querySelector('.group-name').textContent = name;
+  }
+
+  /* ---------------- 折叠 ---------------- */
+  tree.addEventListener('click', (e) => {
+    const head = e.target.closest('.group-head');
+    if (!head) return;
+    if (e.target.closest('[data-menu]')) return;
+    if (e.target.classList.contains('rename-input')) return;
+    // 刚拖完分组/账号，松手时的那次 click 不应该被当成折叠
+    if (Date.now() - justDragged < 300) return;
+    head.closest('.group').classList.toggle('collapsed');
+  });
+
+  /* ---------------- 分组菜单 ---------------- */
+  let menuGroup = null;
+  tree.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-menu]');
+    if (!btn) { menu.classList.remove('show'); return; }
+    const groupEl = btn.closest('.group');
+    menuGroup = groupEl;
+    const rect = btn.getBoundingClientRect();
+    const sidebarRect = document.getElementById('sidebar').getBoundingClientRect();
+    menu.style.left = (rect.right - sidebarRect.left - 132) + 'px';
+    menu.style.top = (rect.bottom - sidebarRect.top + 4) + 'px';
+    const isUngrouped = groupEl.classList.contains('ungrouped');
+    menu.querySelector('[data-act="rename"]').style.display = isUngrouped ? 'none' : 'block';
+    menu.querySelector('[data-act="delete"]').style.display = isUngrouped ? 'none' : 'block';
+    menu.classList.add('show');
+    e.stopPropagation();
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#groupMenu')) menu.classList.remove('show');
+  });
+
+  menu.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn || !menuGroup) return;
+    const act = btn.dataset.act;
+    if (act === 'rename') startRename(menuGroup);
+    if (act === 'delete') deleteGroup(menuGroup);
+    menu.classList.remove('show');
+  });
+
+  function startRename(groupEl) {
+    const nameEl = groupEl.querySelector('.group-name');
+    const input = document.createElement('input');
+    input.className = 'rename-input';
+    input.value = groupEl.dataset.name;
+    nameEl.replaceWith(input);
+    input.focus();
+    input.select();
+    let settled = false;
+    const commit = (save) => {
+      if (settled) return;   // Enter 之后还会触发一次 blur，避免重复提交
+      settled = true;
+      const value = input.value.trim();
+      const span = document.createElement('span');
+      span.className = 'group-name';
+      span.textContent = groupEl.dataset.name;
+      input.replaceWith(span);
+      if (!save || !value) return;
+      const dup = [...tree.querySelectorAll('.group')].some(
+        (g) => g !== groupEl && g.dataset.name === value
+      );
+      if (dup) { toast('已有同名分组：' + value); return; }
+      groupEl.dataset.name = value;
+      updateGroupMeta(groupEl);
+      toast('分组已重命名：' + value);
+    };
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') commit(true);
+      if (e.key === 'Escape') commit(false);
+    });
+    input.addEventListener('blur', () => commit(true));
+  }
+
+  function deleteGroup(groupEl) {
+    const count = accountsIn(groupEl).length;
+    const ok = window.confirm(
+      '删除分组「' + groupEl.dataset.name + '」？\n' +
+      (count ? count + ' 个账号会移到「未分组」，会话与正在运行的任务不受影响。' : '该分组没有账号。')
+    );
+    if (!ok) return;
+    const gid = groupEl.dataset.group;
+    ACCOUNTS.forEach((a) => { if (a.group === gid) a.group = 'none'; });
+    groupEl.remove();
+    render();
+    toast('已删除分组，' + count + ' 个账号移到未分组');
+  }
+
+  /* ---------------- 新建分组 ---------------- */
+  document.getElementById('newGroupBtn').addEventListener('click', () => {
+    const id = 'g' + Date.now();
+    const section = document.createElement('section');
+    section.className = 'group';
+    section.dataset.group = id;
+    section.dataset.name = '新建分组';
+    section.innerHTML =
+      '<div class="group-head"><span class="chev">▾</span>' +
+      '<svg class="folder" viewBox="0 0 16 16" fill="currentColor"><path d="M1.5 3.5A1.5 1.5 0 0 1 3 2h3l1.5 1.5H13A1.5 1.5 0 0 1 14.5 5v7A1.5 1.5 0 0 1 13 13.5H3A1.5 1.5 0 0 1 1.5 12V3.5Z"/></svg>' +
+      '<span class="group-name">新建分组</span><span class="group-count" data-count>0</span>' +
+      '<span class="group-meta"><span class="group-online" data-online></span>' +
+      '<button class="ghost-btn" data-menu>⋯</button></span></div><div class="group-body"></div>';
+    const ungrouped = tree.querySelector('.group.ungrouped');
+    tree.insertBefore(section, ungrouped);
+    updateGroupMeta(section);
+    startRename(section);
+    toast('已新建分组，输入名称后回车');
+  });
+
+  /* ---------------- 拖动：账号跨组 + 分组排序 ---------------- */
+  const THRESHOLD = 4;
+  let drag = null;
+  let justDragged = 0;
+
+  function placeHolder(kind) {
+    if (kind === 'group') {
+      const ph = document.createElement('div');
+      ph.className = 'gph';
+      ph.innerHTML = '<i></i>';
+      return ph;
+    }
+    const ph = document.createElement('div');
+    ph.className = 'ph';
+    ph.innerHTML = '<i></i>';
+    return ph;
+  }
+
+  function accountTargetIndex(body, y) {
+    const rows = [...body.querySelectorAll('.acct')].filter((r) => !r.classList.contains('dragging'));
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i].getBoundingClientRect();
+      if (y < r.top + r.height / 2) return { ref: rows[i], index: i };
+    }
+    return { ref: null, index: rows.length };
+  }
+
+  function groupAt(y) {
+    const sections = [...tree.querySelectorAll('.group')].filter((g) => !g.classList.contains('dg'));
+    for (const g of sections) {
+      const r = g.getBoundingClientRect();
+      if (y >= r.top && y <= r.bottom) return g;
+    }
+    return null;
+  }
+
+  function flipRows(rows, before) {
+    rows.forEach((el, i) => {
+      const dy = before[i].top - el.getBoundingClientRect().top;
+      if (!dy) return;
+      el.style.transition = 'none';
+      el.style.transform = 'translateY(' + dy + 'px)';
+      requestAnimationFrame(() => {
+        el.style.transition = 'transform .18s cubic-bezier(.22,.61,.36,1)';
+        el.style.transform = '';
+      });
+    });
+  }
+
+  tree.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    if (search.value.trim()) {
+      toast('搜索状态下不能拖动');
+      return;
+    }
+    const head = e.target.closest('.group-head');
+    const acct = e.target.closest('.acct');
+
+    if (head && !e.target.closest('[data-menu]')) {
+      beginGroupDrag(head.closest('.group'), e);
+    } else if (acct) {
+      beginAccountDrag(acct, e);
+    }
+  });
+
+  function beginAccountDrag(el, e) {
+    const startY = e.clientY;
+    let started = false;
+    const pending = { el };
+    el.setPointerCapture(e.pointerId);
+
+    function onMove(ev) {
+      if (!started && Math.abs(ev.clientY - startY) < THRESHOLD) return;
+      if (!started) {
+        started = true;
+        const rect = el.getBoundingClientRect();
+        const treeRect = tree.getBoundingClientRect();
+        const ph = placeHolder('acct');
+        el.classList.add('dragging');
+        el.style.left = rect.left - treeRect.left + 'px';
+        el.style.top = rect.top - treeRect.top + tree.scrollTop + 'px';
+        el.style.width = rect.width + 'px';
+        el.classList.remove('active');
+        el.style.transform = 'translateY(0)';
+        ph.style.height = rect.height + 'px';
+        el.parentElement.insertBefore(ph, el.nextSibling);
+        drag = { kind: 'acct', el, ph, startY, grab: startY - rect.top, startScroll: tree.scrollTop, home: el.parentElement };
+      }
+      ev.preventDefault();
+      const dy = ev.clientY - drag.startY + (tree.scrollTop - drag.startScroll);
+      el.style.transform = 'translateY(' + dy + 'px)';
+      moveAccountSlot(ev.clientY);
+    }
+
+    function moveAccountSlot(y) {
+      const groupEl = groupAt(y) || drag.ph.closest('.group');
+      tree.querySelectorAll('.group-head').forEach((h) => h.classList.remove('drop-target'));
+      if (groupEl) groupEl.querySelector('.group-head').classList.add('drop-target');
+
+      let body = groupEl ? groupEl.querySelector('.group-body') : drag.home;
+      if (!body) body = drag.home;
+      if (groupEl && groupEl.classList.contains('collapsed')) {
+        // 折叠组：直接落到组末尾
+        tree.querySelectorAll('.group-head').forEach((h) => h.classList.remove('drop-target'));
+        groupEl.querySelector('.group-head').classList.add('drop-target');
+        if (drag.ph.parentElement !== body) body.appendChild(drag.ph);
+        drag.targetGroup = groupEl;
+        return;
+      }
+      const { ref } = accountTargetIndex(body, y);
+      const before = accountsIn(body).filter((r) => r !== drag.el);
+      const rects = before.map((r) => r.getBoundingClientRect());
+      if (drag.ph.parentElement !== body || drag.ph.nextSibling !== ref) {
+        body.insertBefore(drag.ph, ref);
+        flipRows(before, rects);
+      }
+      drag.targetGroup = groupEl;
+    }
+
+    function onUp(ev) {
+      try { el.releasePointerCapture(e.pointerId); } catch (err) {}
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerup', onUp);
+      el.removeEventListener('pointercancel', onCancel);
+      if (!started) return;
+      const outside = ev.clientY < tree.getBoundingClientRect().top - 8 ||
+                      ev.clientY > tree.getBoundingClientRect().bottom + 8;
+      el.classList.remove('dragging');
+      el.style.cssText = '';
+      const ph = drag.ph;
+      const groupEl = drag.targetGroup || ph.closest('.group');
+      if (outside || !groupEl) {
+        ph.replaceWith(el);
+        toast('已取消移动');
+      } else {
+        ph.replaceWith(el);
+        const gid = groupEl.dataset.group;
+        const target = ACCOUNTS.find((a) => a.id === el.dataset.id);
+        const fromName = tree.querySelector('.group[data-group="' + target.group + '"]').dataset.name;
+        target.group = gid;
+        el.classList.toggle('active', !!target.active);
+        tree.querySelectorAll('.group-head').forEach((h) => h.classList.remove('drop-target'));
+        render();
+        const toName = groupEl.dataset.name;
+        toast(gid === 'none'
+          ? target.name + ' 已移出分组'
+          : target.name + ' → ' + toName + (fromName !== toName ? '（原 ' + fromName + '）' : ''));
+      }
+      drag = null;
+    }
+
+    function onCancel() {
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerup', onUp);
+      el.removeEventListener('pointercancel', onCancel);
+      if (drag) {
+        const ph = drag.ph;
+        el.classList.remove('dragging');
+        el.style.cssText = '';
+        ph.replaceWith(el);
+        render();
+        drag = null;
+      }
+    }
+
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerup', onUp);
+    el.addEventListener('pointercancel', onCancel);
+  }
+
+  function beginGroupDrag(section, e) {
+    if (section.classList.contains('ungrouped')) {
+      toast('「未分组」固定在最后，不能拖动');
+      return;
+    }
+    const startY = e.clientY;
+    let started = false;
+    let ph = null;
+    const head = section.querySelector('.group-head');
+    head.setPointerCapture(e.pointerId);
+
+    function onMove(ev) {
+      if (!started && Math.abs(ev.clientY - startY) < THRESHOLD) return;
+      if (!started) {
+        started = true;
+        const rect = section.getBoundingClientRect();
+        section.classList.add('dg');
+        ph = placeHolder('group');
+        ph.style.height = '28px';
+        tree.insertBefore(ph, section.nextSibling);
+        drag = { kind: 'group', section, ph, startY, grab: startY - rect.top };
+        section.style.opacity = '.45';
+        justDragged = Date.now();
+      }
+      ev.preventDefault();
+      const sections = [...tree.querySelectorAll('.group')].filter((g) => g !== section);
+      const rects = sections.map((g) => g.getBoundingClientRect());
+      let ref = null;
+      for (const g of sections) {
+        const r = g.getBoundingClientRect();
+        if (ev.clientY < r.top + r.height / 2) { ref = g; break; }
+      }
+      // 未分组永远排最后：拖到它之后时插到它前面
+      if (!ref) ref = tree.querySelector('.group.ungrouped');
+      if (ph.nextSibling !== ref) {
+        tree.insertBefore(ph, ref);
+        flipRows(sections, rects);
+      }
+    }
+
+    function onUp() {
+      try { head.releasePointerCapture(e.pointerId); } catch (err) {}
+      head.removeEventListener('pointermove', onMove);
+      head.removeEventListener('pointerup', onUp);
+      if (!started) return;
+      section.classList.remove('dg');
+      section.style.opacity = '';
+      ph.replaceWith(section);
+      render();
+      toast('分组顺序已调整');
+      drag = null;
+    }
+
+    head.addEventListener('pointermove', onMove);
+    head.addEventListener('pointerup', onUp);
+  }
+
+  /* ---------------- 搜索 ---------------- */
+  search.addEventListener('input', () => {
+    const q = search.value.trim().toLowerCase();
+    hint.classList.toggle('warn', !!q);
+    hint.textContent = q
+      ? '搜索状态下列表不能拖动排序或跨组移动，清空搜索框后可继续调整。'
+      : '拖动账号可在分组之间移动；拖动分组标题可调整分组顺序。';
+    tree.querySelectorAll('.group').forEach((g) => {
+      let shown = 0;
+      g.querySelectorAll('.acct').forEach((row) => {
+        const hit = !q || (row.dataset.name + ' ' + row.dataset.sid).toLowerCase().includes(q);
+        row.style.display = hit ? '' : 'none';
+        if (hit) shown++;
+      });
+      g.style.display = (!q || shown) ? '' : 'none';
+      if (q && shown) g.classList.remove('collapsed');
+    });
+    if (!q) render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
