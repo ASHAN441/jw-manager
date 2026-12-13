@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>教务系统管理器 · 批量关闭会话 Demo</title>
+<style>
+  @font-face {
+    font-family: "Smiley Sans Local";
+    src: url("../assets/SmileySans-Oblique.ttf") format("truetype");
+    font-display: swap;
+  }
+  :root {
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --line: #e6e8eb;
+    --text: #1f2329;
+    --muted: #6b7280;
+    --faint: #9ca3af;
+    --primary: #2563eb;
+    --primary-dark: #1d4ed8;
+    --green: #16a34a;
+    --orange: #c2410c;
+    --orange-soft: #fff1e8;
+    --orange-line: #f3c3a6;
+    --green-soft: #e9f7ef;
+    --blue-soft: #e0ebff;
+    --red: #b91c1c;
+    --red-soft: #fef2f2;
+    --red-line: #f5c2c2;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: #dfe3e8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text);
+    font-family: "Smiley Sans Local", "得意黑", "Smiley Sans", "Microsoft YaHei", "SimHei", sans-serif;
+  }
+  button, input { font-family: inherit; color: inherit; }
+  .window {
+    width: min(1200px, calc(100vw - 48px));
+    height: min(800px, calc(100vh - 48px));
+    min-height: 660px;
+    background: var(--bg);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    box-shadow: 0 24px 70px rgba(15, 23, 42, .28);
+  }
+
+  /* ---------- 左侧栏（与现有实现一致：搜索 / 会话行 / 列表 / 弹性空白 / 按钮区） ---------- */
+  .sidebar {
+    width: 340px;
+    flex: 0 0 340px;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    padding: 10px 10px 8px;
+    gap: 6px;
+    min-height: 0;
+  }
+  .search {
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+    font-size: 11px;
+    outline: none;
+    flex: 0 0 auto;
+  }
+  .search:focus { border-color: #b9cdfb; }
+  .search::placeholder { color: var(--faint); }
+
+  .session-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 9.5px;
+    color: var(--muted);
+    padding: 0 2px;
+    flex: 0 0 auto;
+  }
+  .session-line .count { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .link {
+    border: none;
+    background: transparent;
+    color: var(--primary);
+    font-size: 10px;
+    padding: 0;
+    cursor: pointer;
+  }
+  .link:hover { color: var(--primary-dark); text-decoration: underline; }
+  .link.closeall { color: var(--red); }
+  .link.closeall:hover { color: #991b1b; }
+
+  .accounts {
+    height: 240px;
+    min-height: 96px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff;
+    overflow-y: auto;
+    flex: 0 0 auto;
+  }
+  .acct {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 9px;
+    border-bottom: 1px solid #f2f4f7;
+    cursor: pointer;
+  }
+  .acct:last-child { border-bottom: none; }
+  .acct:hover { background: #f8fbff; }
+  .acct.active { background: var(--green-soft); }
+  .avatar {
+    width: 30px; height: 30px;
+    border-radius: 15px;
+    background: var(--blue-soft);
+    color: var(--primary-dark);
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 600;
+    flex: 0 0 auto;
+  }
+  .acct.active .avatar { background: #d8f0e2; color: #15803d; }
+  .acct-meta { min-width: 0; flex: 1; }
+  .acct-name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .acct-id { font-size: 9.5px; color: var(--muted); margin-top: 1px; }
+  .chip {
+    font-size: 9px;
+    padding: 2px 6px;
+    border-radius: 9px;
+    background: #f3f4f6;
+    color: var(--muted);
+    flex: 0 0 auto;
+  }
+  .chip.online { background: var(--green-soft); color: #15803d; }
+  .chip.busy { background: var(--orange-soft); color: var(--orange); }
+
+  .spacer { flex: 1 1 auto; min-height: 6px; }
+
+  .actions {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 2px 2px 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .actions::-webkit-scrollbar { width: 6px; }
+  .actions::-webkit-scrollbar-thumb { background: #dfe3e8; border-radius: 3px; }
+
+  .row { display: flex; gap: 6px; }
+  .row > .grow-3 { flex: 3; }
+  .row > .grow-2 { flex: 2; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+
+  .btn {
+    min-height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+    font-size: 11px;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background .12s, border-color .12s, color .12s;
+  }
+  .btn:hover { background: #f3f4f6; }
+  .btn.lg { min-height: 34px; }
+  .btn.primary { background: var(--primary); border-color: transparent; color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: #1e56d6; }
+  .btn.export { background: var(--green); border-color: transparent; color: #fff; font-weight: 600; }
+  .btn.eval { background: var(--orange); border-color: transparent; color: #fff; font-weight: 600; }
+  .btn.batch {
+    background: var(--orange-soft); border-color: var(--orange-line);
+    color: var(--orange); font-weight: 600;
+  }
+  .btn.batch:hover { background: #ffe8d9; }
+  .btn.danger {
+    background: var(--red-soft); border-color: var(--red-line);
+    color: var(--red); font-weight: 600;
+  }
+  .btn.danger:hover { background: #fde8e8; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--muted); font-size: 10.5px; }
+  .btn:disabled, .btn.disabled {
+    background: #eef0f3; border-color: #d1d5db; color: #9ca3af; cursor: default; font-weight: 400;
+  }
+  .btn.disabled:hover { background: #eef0f3; }
+
+  .divider { height: 1px; background: #f0f2f5; margin: 1px 2px; }
+  .hint {
+    background: #f8fafc; border: 1px solid var(--line); border-radius: 7px;
+    padding: 6px 7px; font-size: 9.5px; line-height: 1.45; color: var(--muted);
+  }
+  .footer { display: flex; justify-content: flex-end; padding-top: 2px; }
+
+  /* 方案切换器（仅 demo） */
+  .switch {
+    display: flex; gap: 6px; margin: 0 0 12px;
+    background: #eef1f5; border-radius: 9px; padding: 4px;
+  }
+  .switch button {
+    flex: 1; min-height: 30px; border: none; border-radius: 7px;
+    background: transparent; color: var(--muted); font-size: 11px; cursor: pointer;
+  }
+  .switch button.on {
+    background: #fff; color: var(--text); font-weight: 600;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, .12);
+  }
+
+  /* ---------- 右侧说明 ---------- */
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .topbar {
+    height: 54px; background: #fff; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 9px; padding: 0 12px; flex: 0 0 auto;
+  }
+  .topbar .avatar { width: 34px; height: 34px; border-radius: 17px; }
+  .topbar .who { display: flex; flex-direction: column; gap: 1px; }
+  .topbar .who b { font-size: 14px; font-weight: 600; }
+  .topbar .who span { font-size: 10.5px; color: var(--muted); }
+  .topbar .chip { font-size: 10px; padding: 3px 8px; }
+  .topbar .btn { margin-left: auto; min-height: 28px; font-size: 10.5px; }
+
+  .doc { padding: 20px 24px; overflow-y: auto; }
+  .doc h1 { font-size: 19px; font-weight: 600; margin: 0 0 4px; }
+  .doc .sub { font-size: 11.5px; color: var(--muted); margin-bottom: 14px; line-height: 1.6; }
+  .card {
+    background: #fff; border: 1px solid var(--line); border-radius: 10px;
+    padding: 13px 15px; margin-bottom: 11px;
+  }
+  .card h2 { font-size: 12.5px; font-weight: 600; margin: 0 0 9px; display: flex; align-items: center; gap: 7px; }
+  .idx {
+    width: 18px; height: 18px; border-radius: 9px;
+    background: var(--blue-soft); color: var(--primary-dark);
+    font-size: 10px; display: grid; place-items: center; flex: 0 0 auto;
+  }
+  .card p { font-size: 11.5px; line-height: 1.75; color: #374151; margin: 0 0 8px; }
+  .card p:last-child { margin-bottom: 0; }
+  .card code {
+    font-family: Consolas, "SFMono-Regular", monospace; font-size: 10.5px;
+    background: #f3f4f6; padding: 1px 5px; border-radius: 4px;
+  }
+  .rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+  .rules li { font-size: 11.5px; line-height: 1.6; color: #374151; display: flex; gap: 8px; }
+  .rules li b { font-weight: 600; color: var(--text); }
+  .rules .dot { width: 5px; height: 5px; border-radius: 3px; background: #c7cfd9; margin-top: 8px; flex: 0 0 auto; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .snippet {
+    border: 1px dashed #d7dce3; border-radius: 8px; padding: 9px 10px; background: #fcfdfe;
+  }
+  .snippet > span { display: block; font-size: 10px; color: var(--muted); margin-bottom: 7px; }
+  .fake-line { display: flex; align-items: center; gap: 8px; font-size: 9.5px; color: var(--muted); }
+  .fake-line .count { flex: 1; }
+
+  /* toast */
+  .toast {
+    position: fixed; left: 50%; bottom: 96px; transform: translate(-50%, 12px);
+    background: rgba(31, 35, 41, .92); color: #fff; border-radius: 7px;
+    padding: 8px 13px; font-size: 11px; opacity: 0; pointer-events: none;
+    transition: opacity .18s, transform .18s; z-index: 9;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+</style>
+</head>
+<body>
+<div class="window">
+
+  <aside class="sidebar">
+    <input class="search" placeholder="搜索昵称或用户名…">
+
+    <div class="session-line">
+      <span class="count" id="sessionCount">已开会话 3 / 5 · 独立 Cookie</span>
+      <button class="link" id="loginAll">全部登录</button>
+      <button class="link closeall" id="closeAllLink">全部关闭</button>
+    </div>
+
+    <div class="accounts" id="accounts">
+      <div class="acct active" data-state="online">
+        <div class="avatar">张</div>
+        <div class="acct-meta">
+          <div class="acct-name">张传山</div>
+          <div class="acct-id">2023123456</div>
+        </div>
+        <span class="chip online">在线</span>
+      </div>
+      <div class="acct" data-state="busy">
+        <div class="avatar">李</div>
+        <div class="acct-meta">
+          <div class="acct-name">李雷</div>
+          <div class="acct-id">2023987654</div>
+        </div>
+        <span class="chip busy">评教中</span>
+      </div>
+      <div class="acct" data-state="online">
+        <div class="avatar">韩</div>
+        <div class="acct-meta">
+          <div class="acct-name">韩梅梅</div>
+          <div class="acct-id">2023556677</div>
+        </div>
+        <span class="chip online">在线</span>
+      </div>
+      <div class="acct" data-state="offline">
+        <div class="avatar">王</div>
+        <div class="acct-meta">
+          <div class="acct-name">王老师（教务）</div>
+          <div class="acct-id">2023001122</div>
+        </div>
+        <span class="chip">未登录</span>
+      </div>
+    </div>
+
+    <div class="spacer"></div>
+
+    <div class="actions">
+      <div class="row">
+        <button class="btn primary lg grow-3">打开并登录</button>
+        <button class="btn lg grow-2">浏览器登录</button>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="grid3">
+        <button class="btn">添加</button>
+        <button class="btn">编辑</button>
+        <button class="btn">删除</button>
+      </div>
+      <div class="grid2">
+        <button class="btn">导入 CSV</button>
+        <button class="btn">导出 CSV</button>
+      </div>
+      <div class="grid2">
+        <button class="btn">复制用户名</button>
+        <button class="btn">复制密码</button>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="grid2">
+        <button class="btn export lg">导出课表</button>
+        <button class="btn eval lg">评教</button>
+      </div>
+      <button class="btn batch lg">批量评教（已登录账号）</button>
+
+      <!-- 方案 B：整行按钮（方案 A 时隐藏） -->
+      <button class="btn danger lg" id="closeAllRow" hidden>关闭全部会话（3）</button>
+
+      <div class="hint">已登录会话会保留；关闭会话才清除 Cookie。每会话约 150–250MB，建议 ≤ 5 个。</div>
+
+      <div class="footer">
+        <button class="btn ghost">关于</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div class="avatar" style="background:#d8f0e2;color:#15803d;">张</div>
+      <div class="who">
+        <b>张传山</b>
+        <span>2023123456</span>
+      </div>
+      <span class="chip online">在线</span>
+      <button class="btn">关闭会话</button>
+    </div>
+
+    <div class="doc">
+      <h1>批量关闭会话 · 按钮方案</h1>
+      <div class="sub">只增一个按钮，不改动现有任何控件的位置与尺寸。点左侧按钮可以真实体验关闭效果（纯前端模拟）。</div>
+
+      <div class="switch">
+        <button class="on" data-plan="a">方案 A · 会话行链接（默认）</button>
+        <button data-plan="b">方案 B · 整行按钮</button>
+      </div>
+
+      <div class="card">
+        <h2><span class="idx">1</span>为什么要它</h2>
+        <p>现在清空会话只能逐个点右上角「关闭会话」，清 5 个要来回切换 5 次，且每次都要确认一次。开完一轮评教后想把 Cookie 全部清掉时，这个动作重复得最烦。</p>
+        <p>新按钮做一件事：<b>一次关掉所有已建会话</b>，Cookie 一并清除，账号本身不动。</p>
+      </div>
+
+      <div class="card">
+        <h2><span class="idx">2</span>两个位置</h2>
+        <div class="two">
+          <div class="snippet">
+            <span>方案 A：与「全部登录」并排的文字链接</span>
+            <div class="fake-line">
+              <span class="count">已开会话 3 / 5 · 独立 Cookie</span>
+              <button class="link">全部登录</button>
+              <button class="link closeall">全部关闭</button>
+            </div>
+          </div>
+          <div class="snippet">
+            <span>方案 B：批量评教下方的整行按钮</span>
+            <button class="btn danger" style="width:100%;">关闭全部会话（3）</button>
+          </div>
+        </div>
+        <p style="margin-top:9px;">A 省空间、和「全部登录」天然成对（一个是批量建、一个是批量关），代价是字号小、点击区域窄；B 更醒目、点击区域大，代价是侧栏底部又多一行，窗口矮时要多滚动一点。</p>
+      </div>
+
+      <div class="card">
+        <h2><span class="idx">3</span>交互规则</h2>
+        <ul class="rules">
+          <li><span class="dot"></span><span><b>没有会话时禁用</b>：0 个会话时按钮置灰，不弹框、不提示。</span></li>
+          <li><span class="dot"></span><span><b>一次确认</b>：弹框写清「将关闭 N 个会话并清除 Cookie，账号会保留」，默认按钮是「取消」。</span></li>
+          <li><span class="dot"></span><span><b>有任务在跑时单独警告</b>：如果其中有会话正在导出课表或评教，提示「其中 M 个正在运行任务，关闭会同时停止」，仍然只弹这一次。</span></li>
+          <li><span class="dot"></span><span><b>关完回欢迎页</b>：计数归 0，右侧回到「多开模式」欢迎页，底部提示「已关闭 N 个会话，Cookie 已清除」。</span></li>
+          <li><span class="dot"></span><span><b>不影响账号库</b>：只清会话，不删账号、不动已保存的密码。</span></li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h2><span class="idx">4</span>Qt 落地</h2>
+        <ul class="rules">
+          <li><span class="dot"></span><span>新增 <code>_close_all_sessions()</code>，复用现有单个关闭的清理顺序：<code>removeWidget → session.close() → pop</code>。</span></li>
+          <li><span class="dot"></span><span>复用 <code>_refresh_accounts / _refresh_header / _refresh_taskbar / _refresh_session_count</code> 收尾，不新增刷新路径。</span></li>
+          <li><span class="dot"></span><span>方案 A 用 <code>linkButton</code> 样式（与「全部登录」同款），<code>_refresh_session_count()</code> 里同步禁用状态与计数文案。</span></li>
+        </ul>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  const $ = (sel) => document.querySelector(sel);
+  const accounts = $('#accounts');
+  const toast = $('#toast');
+  const linkBtn = $('#closeAllLink');
+  const rowBtn = $('#closeAllRow');
+  let plan = 'a';
+
+  const toastTimer = { id: 0 };
+  const showToast = (text) => {
+    toast.textContent = text;
+    toast.classList.add('show');
+    clearTimeout(toastTimer.id);
+    toastTimer.id = setTimeout(() => toast.classList.remove('show'), 2600);
+  };
+
+  const rows = () => [...accounts.querySelectorAll('.acct')];
+  const sessionRows = () => rows().filter((el) => el.dataset.state !== 'offline');
+  const busyCount = () => sessionRows().filter((el) => el.dataset.state === 'busy').length;
+
+  const paint = () => {
+    const n = sessionRows().length;
+    $('#sessionCount').textContent = `已开会话 ${n} / 5 · 独立 Cookie`;
+    rowBtn.textContent = `关闭全部会话（${n}）`;
+    [linkBtn, rowBtn].forEach((btn) => {
+      btn.classList.toggle('disabled', n === 0);
+      btn.disabled = n === 0;
+    });
+  };
+
+  const closeAll = () => {
+    const n = sessionRows().length;
+    if (!n) return;
+    const busy = busyCount();
+    const warn = busy ? `其中 ${busy} 个正在运行任务，关闭会同时停止。` : '';
+    if (!confirm(`将关闭 ${n} 个会话并清除 Cookie，账号会保留。${warn ? '\n\n' + warn : ''}`)) return;
+    sessionRows().forEach((el) => {
+      el.dataset.state = 'offline';
+      el.classList.remove('active');
+      const chip = el.querySelector('.chip');
+      chip.className = 'chip';
+      chip.textContent = '未登录';
+    });
+    document.querySelector('.topbar .who b').textContent = '未打开会话';
+    document.querySelector('.topbar .who span').textContent = '点击左侧账号开始';
+    document.querySelector('.topbar .chip').className = 'chip';
+    document.querySelector('.topbar .chip').textContent = '未连接';
+    paint();
+    showToast(`已关闭 ${n} 个会话，Cookie 已清除`);
+  };
+
+  [linkBtn, rowBtn].forEach((btn) => btn.addEventListener('click', closeAll));
+
+  // 方案切换
+  document.querySelectorAll('.switch button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.switch button').forEach((o) => o.classList.remove('on'));
+      btn.classList.add('on');
+      plan = btn.dataset.plan;
+      const useRow = plan === 'b';
+      rowBtn.hidden = !useRow;
+      linkBtn.hidden = useRow;
+    });
+  });
+
+  // 点账号切换激活态
+  rows().forEach((el) => {
+    el.addEventListener('click', () => {
+      rows().forEach((o) => o.classList.remove('active'));
+      el.classList.add('active');
+      if (el.dataset.state === 'offline') {
+        el.dataset.state = 'online';
+        const chip = el.querySelector('.chip');
+        chip.className = 'chip online';
+        chip.textContent = '在线';
+        showToast('会话已建立（模拟）');
+      }
+      document.querySelector('.topbar .who b').textContent = el.querySelector('.acct-name').textContent;
+      document.querySelector('.topbar .who span').textContent = el.querySelector('.acct-id').textContent;
+      paint();
+    });
+  });
+
+  paint();
+  showToast('当前 3 个会话，其中 1 个在评教');
+</script>
+</body>
+</html>

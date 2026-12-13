@@ -97,6 +97,15 @@ QPushButton#linkButton {
 }
 QPushButton#linkButton:hover { color: #1d4ed8; }
 QPushButton#linkButton:disabled { color: #9ca3af; }
+QPushButton#linkDanger {
+    border: none;
+    background: transparent;
+    color: #b91c1c;
+    font-size: 10.5px;
+    padding: 0;
+}
+QPushButton#linkDanger:hover { color: #991b1b; }
+QPushButton#linkDanger:disabled { color: #9ca3af; }
 QPushButton#closeSession { font-size: 10.5px; padding: 2px 8px; }
 QFrame#taskBar { background: #ffffff; border-top: 1px solid #e6e8eb; }
 QFrame#taskRow { background: #fafbfc; border: 1px solid #eef0f3; border-radius: 6px; }
