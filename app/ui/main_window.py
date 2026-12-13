@@ -88,6 +88,8 @@ DRAG_THRESHOLD = 4
 GROUP_ROW_HEIGHT = 28
 ACCOUNT_ROW_HEIGHT = 52
 UNDO_LIMIT = 30
+BATCH_LOGIN_STAGGER_MS = 150
+BATCH_LOGIN_TIMEOUT_MS = 60_000
 AUTO_SCROLL_EDGE = 14
 AUTO_SCROLL_INTERVAL = 0.08
 SELECTION_HINT_TEXT = "按住 Ctrl / Shift 或点左侧方框可多选"
@@ -1324,6 +1326,10 @@ class MainWindow(QMainWindow):
         self._batch_login_active = False
         self._batch_login_current_id: int | None = None
         self._batch_login_results: list[tuple[str, bool, str]] = []
+        self._batch_login_pending: set[int] = set()
+        self._batch_login_timeout = QTimer(self)
+        self._batch_login_timeout.setSingleShot(True)
+        self._batch_login_timeout.timeout.connect(self._finish_batch_login)
         self._batch_eval_active = False
         self._task_detail_labels: dict[int, QLabel] = {}
         self._group_expanded: dict[object, bool] = {}
@@ -2342,14 +2348,14 @@ class MainWindow(QMainWindow):
             )
 
     def _login_all(self) -> None:
+        """同时打开选中的多个账号：所有会话一次性启动登录，互不排队。"""
         if self._batch_login_active:
+            self._show_toast("正在批量登录，请稍候")
             return
         targets = self._offline_account_ids()
         chosen = len(self._selected_ids())
         if not targets:
-            self._show_toast(
-                "选中的账号都已登录" if chosen else "所有账号都已登录"
-            )
+            self._show_toast("选中的账号都已登录" if chosen else "所有账号都已登录")
             return
         available = MAX_SESSIONS - len(self._sessions)
         if available <= 0:
@@ -2359,81 +2365,92 @@ class MainWindow(QMainWindow):
                 f"最多同时打开 {MAX_SESSIONS} 个会话，请先关闭一个。",
             )
             return
-        if len(targets) > available:
-            targets = targets[:available]
+        overflow = targets[available:]
+        targets = targets[:available]
         answer = QMessageBox.question(
             self,
             "登录选中账号" if chosen else "全部登录",
-            f"将使用已保存的密码依次登录{('选中的 ' if chosen else '')}"
-            f"{len(targets)} 个账号。\n每个账号会建立独立会话，登录后可切换使用。",
+            f"将同时打开{('选中的 ' if chosen else ' ')}{len(targets)} 个账号。\n"
+            "每个账号建立独立会话并并行登录，登录期间可以继续用当前账号。",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
+
         self._batch_login_active = True
-        self._batch_login_queue = list(targets)
+        self._batch_login_pending = set()
         self._batch_login_results = []
         self._batch_login_current_id = None
+        self._batch_login_timeout.start(BATCH_LOGIN_TIMEOUT_MS)
+        for index, account_id in enumerate(targets):
+            # 轻微错开，避免 N 个页面同一瞬间抢网络；整体仍是并行登录
+            QTimer.singleShot(
+                index * BATCH_LOGIN_STAGGER_MS,
+                lambda aid=account_id: self._launch_batch_login(aid),
+            )
+        if overflow:
+            names = "、".join(
+                str(a["nickname"])
+                for a in (self._store.get_account(i) for i in overflow)
+                if a
+            )
+            self._show_toast(f"会话上限 {MAX_SESSIONS} 个，暂未打开：{names}")
         self._refresh_session_count()
-        self._start_next_batch_login()
 
-    def _start_next_batch_login(self) -> None:
+    def _launch_batch_login(self, account_id: int) -> None:
+        """给单个账号建会话并开始登录（并行批次里的一个）。"""
         if not self._batch_login_active:
             return
-        if not self._batch_login_queue:
-            self._finish_batch_login()
-            return
-        account_id = self._batch_login_queue.pop(0)
         account = self._store.get_account(account_id)
+        self._batch_login_pending.add(account_id)
         if account is None:
-            self._batch_login_results.append(("已删除的账号", False, "账号不存在"))
-            QTimer.singleShot(0, self._start_next_batch_login)
+            self._record_batch_login(account_id, False, "账号已删除")
             return
         session = self._sessions.get(account_id)
         if session is None:
             session = self._ensure_session(account_id)
         if session is None:
-            self._batch_login_results.append(
-                (account["nickname"], False, "会话已达上限")
-            )
-            QTimer.singleShot(0, self._start_next_batch_login)
+            self._record_batch_login(account_id, False, "会话已达上限")
             return
         if session.logged_in:
-            self._batch_login_results.append((account["nickname"], True, "已登录"))
-            QTimer.singleShot(0, self._start_next_batch_login)
+            self._record_batch_login(account_id, True, "已登录")
             return
-        if session.state == STATE_LOGGING or session.is_busy:
-            self._batch_login_results.append(
-                (account["nickname"], False, "正在运行其他任务")
-            )
-            QTimer.singleShot(0, self._start_next_batch_login)
+        if session.is_busy or session.state == STATE_LOGGING:
+            self._record_batch_login(account_id, False, "正在运行其他任务")
             return
         try:
             password = self._store.get_password(account_id)
         except EncryptionError:
-            self._batch_login_results.append(
-                (account["nickname"], False, "无法解密密码")
-            )
-            QTimer.singleShot(0, self._start_next_batch_login)
+            self._record_batch_login(account_id, False, "无法解密密码")
             return
         base = self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
         self._batch_login_current_id = account_id
         if not session.begin_login(account["username"], password, base):
-            self._batch_login_results.append(
-                (account["nickname"], False, "无法开始登录")
-            )
-            QTimer.singleShot(0, self._start_next_batch_login)
+            self._record_batch_login(account_id, False, "无法开始登录")
 
     def _record_batch_login(self, account_id: int, success: bool, message: str) -> None:
+        """收到某个账号的登录结果；重复信号只记一次。"""
         if not self._batch_login_active:
             return
+        if account_id not in self._batch_login_pending:
+            return
+        self._batch_login_pending.discard(account_id)
         account = self._store.get_account(account_id)
         name = account["nickname"] if account else str(account_id)
         self._batch_login_results.append((name, success, message))
-        QTimer.singleShot(700, self._start_next_batch_login)
+        if not self._batch_login_pending:
+            QTimer.singleShot(300, self._finish_batch_login)
 
     def _finish_batch_login(self) -> None:
+        if not self._batch_login_active:
+            return
+        self._batch_login_timeout.stop()
+        for account_id in sorted(self._batch_login_pending):
+            account = self._store.get_account(account_id)
+            name = account["nickname"] if account else str(account_id)
+            self._batch_login_results.append((name, False, "登录超时"))
+        self._batch_login_pending.clear()
         self._batch_login_active = False
         self._batch_login_current_id = None
         self._refresh_session_count()
@@ -2444,12 +2461,12 @@ class MainWindow(QMainWindow):
             )
             QMessageBox.warning(
                 self,
-                "全部登录完成",
+                "批量登录完成",
                 f"成功 {len(self._batch_login_results) - len(failures)} 个，"
                 f"失败 {len(failures)} 个：\n{detail}",
             )
         else:
-            self._show_toast("全部账号登录完成")
+            self._show_toast(f"{len(self._batch_login_results)} 个账号已同时登录")
 
     # ------------------------------------------------------------------ 导出与评教
     def _open_timetable(self) -> None:
@@ -2836,6 +2853,8 @@ class MainWindow(QMainWindow):
         self._batch_login_active = False
         self._batch_login_queue.clear()
         self._batch_login_current_id = None
+        self._batch_login_pending.clear()
+        self._batch_login_timeout.stop()
         self._batch_eval_active = False
 
         for account_id in targets:
