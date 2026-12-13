@@ -7,10 +7,20 @@ import html
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, QRegularExpression, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import (
+    QPoint,
+    QRectF,
+    QRegularExpression,
+    QSize,
+    Qt,
+    QTimer,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import (
     QCloseEvent,
     QColor,
+    QCursor,
     QDesktopServices,
     QPainter,
     QPainterPath,
@@ -20,6 +30,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QInputDialog,
     QApplication,
     QComboBox,
     QDialog,
@@ -34,8 +45,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QListWidget,
-    QListWidgetItem,
+    QMenu,
     QMainWindow,
     QMessageBox,
     QPlainTextEdit,
@@ -45,6 +55,9 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QSplitter,
     QStackedWidget,
+    QToolButton,
+    QTreeWidget,
+    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -70,18 +83,19 @@ from ..web import DEFAULT_LOGIN_URL, SYSTEM_URLS, external_login_url
 
 MAX_SESSIONS = 5
 DRAG_THRESHOLD = 4
+GROUP_ROW_HEIGHT = 28
+ACCOUNT_ROW_HEIGHT = 52
 AUTO_SCROLL_EDGE = 14
 AUTO_SCROLL_INTERVAL = 0.08
 HINT_TEXT = (
     "已登录会话会保留；关闭会话才清除 Cookie。"
-    "每会话约 150–250MB，建议 ≤ 5 个。"
-    "按住账号行上下拖动可调整顺序。"
+    "拖动账号可在分组之间移动，拖动分组标题可调整分组顺序。"
 )
 HINT_STYLE = (
     "color:#6b7280;background:#f8fafc;border:1px solid #e6e8eb;"
     "border-radius:7px;padding:6px 7px;font-size:9.5px;line-height:1.45;"
 )
-HINT_LOCKED_TEXT = "搜索状态下列表不能拖动排序，清空搜索框后可继续调整。"
+HINT_LOCKED_TEXT = "搜索状态下不能拖动排序或跨组移动，清空搜索框后可继续调整。"
 HINT_LOCKED_STYLE = (
     "color:#c2410c;background:#fff1e8;border:1px solid #f3c3a6;"
     "border-radius:7px;padding:6px 7px;font-size:9.5px;line-height:1.45;"
@@ -638,101 +652,253 @@ class DragGhost(QFrame):
         self.show()
 
 
-class AccountListWidget(QListWidget):
-    """支持拖动排序的账号列表：浮起行跟随鼠标，蓝色插入线标记落点。"""
+class GroupHeaderWidget(QWidget):
+    """分组标题：折叠箭头、文件夹图标、名称、账号数、在线数、⋯ 菜单。"""
 
-    order_changed = Signal(list)
+    menu_requested = Signal(object)  # 分组 id；未分组传 None
+
+    def __init__(
+        self,
+        group_id: int | None,
+        name: str,
+        count: int,
+        online: int,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.group_id = group_id
+        self.setObjectName("groupHead")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(
+            "QWidget#groupHead { background: transparent; border-radius: 6px; }"
+            "QWidget#groupHead:hover { background: #f4f6fa; }"
+        )
+        self.setFixedHeight(GROUP_ROW_HEIGHT)
+        self.setAttribute(
+            Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
+        )
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(6, 0, 4, 0)
+        layout.setSpacing(5)
+
+        self._chevron = QLabel("▾")
+        self._chevron.setFixedWidth(10)
+        self._chevron.setStyleSheet("color:#8b96a6;font-size:9px;")
+        layout.addWidget(self._chevron)
+
+        self._icon = QLabel()
+        self._icon.setPixmap(_folder_pixmap(ungrouped=group_id is None))
+        self._icon.setFixedSize(14, 14)
+        layout.addWidget(self._icon)
+
+        self._name = QLabel(name)
+        self._name.setStyleSheet(
+            "color:#1f2329;font-size:11.5px;font-weight:600;"
+            if group_id is not None
+            else "color:#5b6472;font-size:11.5px;font-weight:500;"
+        )
+        layout.addWidget(self._name, 0)
+
+        self._count = QLabel(str(count))
+        self._count.setStyleSheet(
+            "color:#6b7280;background:#f3f4f6;border-radius:8px;"
+            "padding:1px 5px;font-size:9px;"
+        )
+        layout.addWidget(self._count)
+
+        layout.addStretch(1)
+
+        self._online = QLabel(f"{online} 已登录" if online else "")
+        self._online.setStyleSheet("color:#15803d;font-size:9px;")
+        layout.addWidget(self._online)
+
+        if group_id is not None:
+            menu = QToolButton(self)
+            menu.setText("⋯")
+            menu.setCursor(Qt.CursorShape.PointingHandCursor)
+            menu.setToolTip("分组操作")
+            menu.setStyleSheet(
+                "QToolButton{border:none;background:transparent;color:#9ca3af;"
+                "font-size:11px;padding:0 3px;}"
+                "QToolButton:hover{background:#e9edf3;color:#1f2329;border-radius:4px;}"
+            )
+            menu.clicked.connect(lambda: self.menu_requested.emit(self.group_id))
+            layout.addWidget(menu)
+
+    def set_collapsed(self, collapsed: bool) -> None:
+        self._chevron.setText("▸" if collapsed else "▾")
+
+    def set_counts(self, count: int, online: int) -> None:
+        self._count.setText(str(count))
+        self._online.setText(f"{online} 已登录" if online else "")
+
+    def set_name(self, name: str) -> None:
+        self._name.setText(name)
+
+
+def _folder_pixmap(ungrouped: bool = False) -> QPixmap:
+    """画一个小文件夹图标（不走 emoji，避免字体缺字）。"""
+    ratio = 2.0
+    size = 14
+    pixmap = QPixmap(int(size * ratio), int(size * ratio))
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    color = QColor("#9aa4b2") if ungrouped else QColor("#d8a13a")
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(color)
+    body = QPainterPath()
+    body.addRoundedRect(QRectF(1.2, 4.4, 11.6, 8.2), 1.8, 1.8)
+    painter.drawPath(body)
+    tab = QPainterPath()
+    tab.addRoundedRect(QRectF(1.6, 2.2, 5.6, 4.0), 1.4, 1.4)
+    painter.drawPath(tab)
+    painter.end()
+    return pixmap
+
+
+class AccountTree(QTreeWidget):
+    """分组树：分组标题 + 组内账号，支持拖动账号跨组、拖动分组换序。"""
+
+    account_dropped = Signal(int, object, int)  # 账号 id、目标分组 id（None=未分组）、组内插入位
+    group_dropped = Signal(list)  # 新分组顺序
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._drag_enabled = True
-        self._press_row = -1
-        self._press_y = 0.0
-        self._grab_offset = 0.0
-        self._dragging = False
-        self._cancelled = False
-        self._last_scroll = 0.0
-        self._from_row = -1
-        self._ghost: DragGhost | None = None
-        self._line: QFrame | None = None
-        self._dimmed: tuple[QWidget, QGraphicsOpacityEffect] | None = None
+        self.setHeaderHidden(True)
+        self.setIndentation(14)
+        self.setRootIsDecorated(False)
+        self.setUniformRowHeights(False)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.setDragDropMode(QAbstractItemView.DragDropMode.NoDragDrop)
         self.setDragEnabled(False)
+        self.setExpandsOnDoubleClick(False)
+        self.setStyleSheet(
+            "QTreeWidget#accountTree { border:1px solid #e6e8eb; border-radius:8px;"
+            " background:#ffffff; }"
+            "QTreeWidget#accountTree::item { padding:0px; margin:0px; border:none; }"
+            "QTreeWidget#accountTree::item:selected { background:transparent; }"
+        )
+        self.setObjectName("accountTree")
 
-    # ---------------------------------------------------------------- 外部接口
+        self._drag_enabled = True
+        self._press_item: QTreeWidgetItem | None = None
+        self._press_y = 0.0
+        self._grab_offset = 0.0
+        self._drag: dict | None = None
+        self._line: QFrame | None = None
+        self._last_scroll = 0.0
+
+        self.itemExpanded.connect(self._sync_chevron)
+        self.itemCollapsed.connect(self._sync_chevron)
+
+    # ---------------------------------------------------------------- 结构
+    @staticmethod
+    def is_group_item(item: QTreeWidgetItem | None) -> bool:
+        return item is not None and item.parent() is None
+
+    def group_id_of(self, item: QTreeWidgetItem) -> int | None:
+        value = item.data(0, Qt.ItemDataRole.UserRole)
+        return None if value in (None, -1) else int(value)
+
+    def group_items(self) -> list[QTreeWidgetItem]:
+        return [self.topLevelItem(index) for index in range(self.topLevelItemCount())]
+
+    def account_items(self) -> list[QTreeWidgetItem]:
+        items: list[QTreeWidgetItem] = []
+        for group in self.group_items():
+            items.extend(
+                group.child(index) for index in range(group.childCount())
+            )
+        return items
+
+    def item_for_account(self, account_id: int) -> QTreeWidgetItem | None:
+        for item in self.account_items():
+            if int(item.data(0, Qt.ItemDataRole.UserRole)) == account_id:
+                return item
+        return None
+
     def set_drag_enabled(self, enabled: bool) -> None:
         self._drag_enabled = bool(enabled)
         if not self._drag_enabled:
             self._finish_drag()
 
-    def account_ids(self) -> list[int]:
-        return [
-            int(self.item(row).data(Qt.ItemDataRole.UserRole))
-            for row in range(self.count())
-        ]
+    def _sync_chevron(self, item: QTreeWidgetItem) -> None:
+        widget = self.itemWidget(item, 0)
+        if isinstance(widget, GroupHeaderWidget):
+            widget.set_collapsed(not item.isExpanded())
 
-    def insert_position(self, y: float) -> int:
-        """y 落在第 row 行中线之上，就插到 row 之前；越过最后一行返回 count。"""
-        for row in range(self.count()):
-            if y < self.visualItemRect(self.item(row)).center().y():
-                return row
-        return self.count()
-
-    # ---------------------------------------------------------------- 拖动流程
+    # ---------------------------------------------------------------- 鼠标
     def mousePressEvent(self, event) -> None:  # noqa: N802
+        pos = event.position()
+        item = self.itemAt(pos.toPoint())
         super().mousePressEvent(event)
-        if event.button() == Qt.MouseButton.LeftButton:
-            pos = event.position()
-            item = self.itemAt(pos.toPoint())
-            self._press_row = self.row(item) if item is not None else -1
-            self._press_y = pos.y()
-            rect = (
-                self.visualItemRect(item) if item is not None else None
-            )
-            self._grab_offset = pos.y() - rect.top() if rect is not None else 0.0
+        if event.button() != Qt.MouseButton.LeftButton or item is None:
+            self._press_item = None
+            return
+        self._press_item = item
+        self._press_y = pos.y()
+        self._grab_offset = pos.y() - self.visualItemRect(item).top()
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
-        can_drag = (
-            self._drag_enabled
-            and self._press_row >= 0
-            and event.buttons() & Qt.MouseButton.LeftButton
-        )
-        if not can_drag:
+        if (
+            not self._drag_enabled
+            or self._press_item is None
+            or not event.buttons() & Qt.MouseButton.LeftButton
+        ):
             super().mouseMoveEvent(event)
             return
-        if not self._dragging:
+        if self._drag is None:
             if abs(event.position().y() - self._press_y) < DRAG_THRESHOLD:
                 return
-            self._start_drag(self._press_row)
+            self._start_drag()
+            if self._drag is None:
+                return
         self._auto_scroll(event.position().y())
         self._move_drag(event.position().y())
         event.accept()
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if self._dragging:
-            original = self.account_ids()
-            from_row = self._from_row
-            target = self.insert_position(event.position().y())
-            cancelled = self._cancelled
+        if self._drag is not None:
+            drag = self._drag
+            result = self._drop_target(event.position().y())
             outside = not self.viewport().rect().contains(event.position().toPoint())
+            order: list[int] | None = None
+            if not outside and result is not None and drag["kind"] == "group":
+                index = result[0] if isinstance(result, tuple) else int(result)
+                order = self._ordered_group_ids(index)
             self._finish_drag()
-            self._press_row = -1
+            self._press_item = None
             event.accept()
-            if cancelled or outside:
+            if outside or result is None:
                 return
-            order = _reordered_ids(original, from_row, target)
-            if order is not None:
-                self.order_changed.emit(order)
+            if drag["kind"] == "account":
+                group_id, index = result
+                self.account_dropped.emit(drag["id"], group_id, index)
+            elif order:
+                self.group_dropped.emit(order)
             return
-        self._press_row = -1
+
+        item = self._press_item
+        self._press_item = None
         super().mouseReleaseEvent(event)
+        if item is not None and self.is_group_item(item):
+            # 单击分组标题 = 折叠/展开（未发生拖动时才会走到这里）
+            item.setExpanded(not item.isExpanded())
+
+    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
+        item = self.itemAt(event.position().toPoint())
+        if self.is_group_item(item):
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
-        if event.key() == Qt.Key.Key_Escape and self._dragging:
-            self._cancelled = True
+        if event.key() == Qt.Key.Key_Escape and self._drag is not None:
             self._finish_drag()
-            # 取消后按下的行作废，后续鼠标移动不会再起拖
-            self._press_row = -1
+            self._press_item = None
             event.accept()
             return
         super().keyPressEvent(event)
@@ -741,46 +907,153 @@ class AccountListWidget(QListWidget):
         super().resizeEvent(event)
         self._finish_drag()
 
-    def _start_drag(self, row: int) -> None:
-        widget = self.itemWidget(self.item(row))
+    # ---------------------------------------------------------------- 拖动
+    def _start_drag(self) -> None:
+        item = self._press_item
+        if item is None:
+            return
+        widget = self.itemWidget(item, 0)
         if widget is None:
             return
-        self._dragging = True
-        self._from_row = row
+        if self.is_group_item(item):
+            group_id = self.group_id_of(item)
+            if group_id is None:
+                return  # 未分组固定最后，不参与排序
+            self._drag = {"kind": "group", "item": item, "id": group_id}
+            opacity = 0.55
+        else:
+            account_id = int(item.data(0, Qt.ItemDataRole.UserRole))
+            self._drag = {"kind": "account", "item": item, "id": account_id}
+            opacity = 0.4
         self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        # 先抓图再调暗，否则浮起卡片会连带被调暗成半透明
+        self._drag["ghost"] = DragGhost(widget, self.viewport())
+        self._dim_item(item, opacity)
+        self._line = QFrame(self.viewport())
+        self._line.setObjectName("dropLine")
+        self._line.setStyleSheet(
+            "QFrame#dropLine { background:#2563eb; border-radius:1px; }"
+        )
+        self._line.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self._line.resize(max(40, self.viewport().width() - 10), 2)
+        self._line.show()
 
-        self._ghost = DragGhost(widget, self.viewport())
-
+    def _dim_item(self, item: QTreeWidgetItem, opacity: float) -> None:
+        widget = self.itemWidget(item, 0)
+        if widget is None:
+            return
         effect = QGraphicsOpacityEffect(self)
-        effect.setOpacity(0.45)
+        effect.setOpacity(opacity)
         widget.setGraphicsEffect(effect)
-        self._dimmed = (widget, effect)
+        self._drag["dimmed"] = (widget, effect)
 
-        line = QFrame(self.viewport())
-        line.setObjectName("dropLine")
-        line.setStyleSheet("QFrame#dropLine { background:#2563eb; border-radius:1px; }")
-        line.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        line.resize(max(40, self.viewport().width() - 10), 2)
-        line.show()
-        self._line = line
+    def _drop_target(self, y: float) -> tuple[object, int] | None:
+        drag = self._drag
+        if drag is None:
+            return None
+        if drag["kind"] == "group":
+            return (self._group_insert_index(y), 0)
+        return self._account_target(y)
+
+    def _account_target(self, y: float) -> tuple[object, int] | None:
+        drag = self._drag
+        assert drag is not None
+        item = self.itemAt(QPoint(20, int(y)))
+        if item is None:
+            groups = self.group_items()
+            item = groups[-1] if groups else None
+        if item is None:
+            return None
+        group_item = item if self.is_group_item(item) else item.parent()
+        if group_item is None:
+            return None
+        group_id = self.group_id_of(group_item)
+        target_index = 0
+        for index in range(group_item.childCount()):
+            child = group_item.child(index)
+            if child is drag["item"]:
+                continue
+            rect = self.visualItemRect(child)
+            if y < rect.center().y():
+                return (group_id, target_index)
+            target_index += 1
+        return (group_id, target_index)
+
+    def _group_insert_index(self, y: float) -> int:
+        drag = self._drag
+        assert drag is not None
+        index = 0
+        for group in self.group_items():
+            if group is drag["item"]:
+                continue
+            if y < self.visualItemRect(group).center().y():
+                return index
+            index += 1
+        return index
 
     def _move_drag(self, y: float) -> None:
-        if self._ghost is not None:
-            top = y - self._grab_offset
-            top = max(-self._grab_offset + 2, min(top, self.viewport().height() - 4))
-            self._ghost.move(0, int(top))
-        if self._line is not None:
-            target = self.insert_position(y)
-            if target >= self.count():
-                rect = self.visualItemRect(self.item(self.count() - 1))
+        drag = self._drag
+        if drag is None:
+            return
+        ghost: DragGhost = drag["ghost"]
+        top = max(0, min(y - self._grab_offset, self.viewport().height() - 12))
+        ghost.move(0, int(top))
+
+        if drag["kind"] == "account":
+            target = self._account_target(y)
+            if target is None:
+                self._line.hide()
+                return
+            group_id, index = target
+            group_item = self._find_group_item(group_id)
+            if group_item is None:
+                self._line.hide()
+                return
+            rows = [
+                group_item.child(i)
+                for i in range(group_item.childCount())
+                if group_item.child(i) is not drag["item"]
+            ]
+            if index >= len(rows):
+                rect = self.visualItemRect(
+                    rows[-1] if rows else group_item
+                )
                 line_y = rect.bottom() + 1
             else:
-                line_y = self.visualItemRect(self.item(target)).top() - 1
-            self._line.move(5, int(line_y))
+                line_y = self.visualItemRect(rows[index]).top() - 1
+            self._line.move(5, int(max(0, line_y)))
+            self._line.show()
+            self._line.raise_()
+        else:
+            index = self._group_insert_index(y)
+            groups = [g for g in self.group_items() if g is not drag["item"]]
+            if index >= len(groups):
+                rect = self.visualItemRect(groups[-1])
+                line_y = rect.bottom() + 1
+            else:
+                line_y = self.visualItemRect(groups[index]).top() - 1
+            self._line.move(5, int(max(0, line_y)))
+            self._line.show()
             self._line.raise_()
 
+    def _find_group_item(self, group_id: object) -> QTreeWidgetItem | None:
+        for group in self.group_items():
+            if self.group_id_of(group) == group_id:
+                return group
+        return None
+
+    def _ordered_group_ids(self, index: int) -> list[int]:
+        drag = self._drag
+        assert drag is not None
+        ids = [
+            self.group_id_of(group)
+            for group in self.group_items()
+            if group is not drag["item"] and self.group_id_of(group) is not None
+        ]
+        ids.insert(index, self.group_id_of(drag["item"]))
+        return ids
+
     def _auto_scroll(self, y: float) -> None:
-        """贴边滚动：一次只挪一行，并且限速，避免一拖就冲到列表尽头。"""
         bar = self.verticalScrollBar()
         if bar.maximum() <= bar.minimum():
             return
@@ -796,36 +1069,23 @@ class AccountListWidget(QListWidget):
         self._last_scroll = now
 
     def _finish_drag(self) -> None:
-        if self._ghost is not None:
-            self._ghost.deleteLater()
-            self._ghost = None
-        if self._line is not None:
-            self._line.deleteLater()
+        drag = self._drag
+        line = getattr(self, "_line", None)
+        if line is not None:
+            line.deleteLater()
             self._line = None
-        if self._dimmed is not None:
-            widget, _effect = self._dimmed
-            widget.setGraphicsEffect(None)
-            self._dimmed = None
-        if self._dragging:
+        if drag is None:
             self.unsetCursor()
-        self._dragging = False
-        self._cancelled = False
-        self._last_scroll = 0.0
-        self._from_row = -1
-
-
-def _reordered_ids(
-    original: list[int], from_row: int, target: int
-) -> list[int] | None:
-    """按「把 from_row 插到 target 位置」算出新顺序；没有变化返回 None。"""
-    if from_row < 0 or from_row >= len(original):
-        return None
-    order = list(original)
-    moved = order.pop(from_row)
-    index = target if target <= from_row else target - 1
-    index = max(0, min(index, len(order)))
-    order.insert(index, moved)
-    return None if order == original else order
+            return
+        ghost = drag.get("ghost")
+        if ghost is not None:
+            ghost.deleteLater()
+        dimmed = drag.get("dimmed")
+        if dimmed is not None:
+            widget, _effect = dimmed
+            widget.setGraphicsEffect(None)
+        self._drag = None
+        self.unsetCursor()
 
 
 class MainWindow(QMainWindow):
@@ -841,6 +1101,7 @@ class MainWindow(QMainWindow):
         self._batch_login_results: list[tuple[str, bool, str]] = []
         self._batch_eval_active = False
         self._task_detail_labels: dict[int, QLabel] = {}
+        self._group_expanded: dict[object, bool] = {}
 
         self._clipboard_timer = QTimer(self)
         self._clipboard_timer.setSingleShot(True)
@@ -871,11 +1132,23 @@ class MainWindow(QMainWindow):
         side.setContentsMargins(10, 9, 10, 9)
         side.setSpacing(6)
 
+        search_row = QHBoxLayout()
+        search_row.setSpacing(6)
         self._search = QLineEdit()
         self._search.setPlaceholderText("搜索昵称或用户名…")
         self._search.setFixedHeight(28)
         self._search.textChanged.connect(self._refresh_accounts)
-        side.addWidget(self._search)
+        search_row.addWidget(self._search, 1)
+
+        self._new_group_button = QPushButton("＋ 分组")
+        self._new_group_button.setFixedHeight(28)
+        self._new_group_button.setToolTip("新建一个账号分组")
+        self._new_group_button.setStyleSheet(
+            "QPushButton{font-size:10.5px;padding:0 8px;}"
+        )
+        self._new_group_button.clicked.connect(self._create_group)
+        search_row.addWidget(self._new_group_button)
+        side.addLayout(search_row)
 
         session_line = QHBoxLayout()
         session_line.setSpacing(6)
@@ -889,21 +1162,13 @@ class MainWindow(QMainWindow):
         session_line.addWidget(self._login_all_button)
         side.addLayout(session_line)
 
-        self._account_list = AccountListWidget()
+        self._account_list = AccountTree()
         self._account_list.setFixedHeight(300)
-        self._account_list.setSpacing(3)
-        self._account_list.setSelectionMode(
-            QAbstractItemView.SelectionMode.SingleSelection
-        )
-        self._account_list.setObjectName("accountList")
-        self._account_list.setStyleSheet(
-            "QListWidget#accountList { border:1px solid #e6e8eb; border-radius:8px;"
-            " background:#ffffff; }"
-            "QListWidget#accountList::item { padding:0px; margin:0px; border:none; }"
-            "QListWidget#accountList::item:selected { background:transparent; }"
-        )
         self._account_list.itemClicked.connect(self._on_account_clicked)
-        self._account_list.order_changed.connect(self._apply_account_order)
+        self._account_list.account_dropped.connect(self._on_account_dropped)
+        self._account_list.group_dropped.connect(self._on_group_dropped)
+        self._account_list.itemExpanded.connect(self._remember_expansion)
+        self._account_list.itemCollapsed.connect(self._remember_expansion)
         side.addWidget(self._account_list)
 
         side.addStretch(1)
@@ -1249,21 +1514,20 @@ class MainWindow(QMainWindow):
         self._refresh_taskbar()
         self._select_active_item()
 
-    def _on_account_clicked(self, item: QListWidgetItem | None) -> None:
-        if item is None:
+    def _on_account_clicked(self, item: QTreeWidgetItem | None) -> None:
+        if item is None or AccountTree.is_group_item(item):
             return
-        account_id = int(item.data(Qt.ItemDataRole.UserRole))
-        self._activate_account(account_id, create=True)
+        account_id = int(item.data(0, Qt.ItemDataRole.UserRole))
+        # 延后一拍再切换账号：切换会重建整棵树，若在鼠标事件里同步重建，
+        # Qt 处理完 itemClicked 后还会用到已被删除的 item，直接崩。
+        QTimer.singleShot(0, lambda: self._activate_account(account_id, create=True))
 
     def _select_active_item(self) -> None:
-        target = self._active_account_id
+        item = self._account_list.item_for_account(self._active_account_id or -1)
         self._account_list.blockSignals(True)
         try:
-            for index in range(self._account_list.count()):
-                item = self._account_list.item(index)
-                if int(item.data(Qt.ItemDataRole.UserRole)) == target:
-                    self._account_list.setCurrentItem(item)
-                    break
+            if item is not None:
+                self._account_list.setCurrentItem(item)
             else:
                 self._account_list.clearSelection()
         finally:
@@ -1272,37 +1536,110 @@ class MainWindow(QMainWindow):
     def _refresh_accounts(self) -> None:
         query = self._search.text().strip().lower()
         selected = self._active_account_id
+        scroll = self._account_list.verticalScrollBar().value()
+        expanded = self._expanded_groups()
         self._account_list.blockSignals(True)
         try:
             self._account_list.clear()
             self._rows.clear()
-            for account in self._store.list_accounts():
-                searchable = (
-                    f"{account['nickname']} {account['username']} {account['notes']}"
-                ).lower()
-                if query and query not in searchable:
-                    continue
-                item = QListWidgetItem()
-                item.setData(Qt.ItemDataRole.UserRole, account["id"])
-                item.setSizeHint(QSize(0, 52))
-                self._account_list.addItem(item)
+            groups = self._store.list_groups()
+            accounts = self._store.list_accounts()
+            by_group: dict[int | None, list[dict]] = {g["id"]: [] for g in groups}
+            by_group[None] = []
+            for account in accounts:
+                by_group.setdefault(account["group_id"], []).append(account)
 
-                row = AccountRow(account["nickname"], account["username"])
-                session = self._sessions.get(account["id"])
-                if session is not None:
-                    row.set_status(session.status_text(), session.status_kind())
-                else:
-                    row.set_status("未登录", "offline")
-                row.set_active(account["id"] == self._active_account_id)
-                self._account_list.setItemWidget(item, row)
-                self._rows[account["id"]] = row
-                if account["id"] == selected:
-                    self._account_list.setCurrentItem(item)
+            for group in groups:
+                self._add_group_item(
+                    group["id"],
+                    group["name"],
+                    by_group.get(group["id"], []),
+                    query,
+                    expanded,
+                    selected,
+                )
+            self._add_group_item(
+                None, "未分组", by_group.get(None, []), query, expanded, selected
+            )
         finally:
             self._account_list.blockSignals(False)
         self._apply_hint(locked=bool(query))
         self._account_list.set_drag_enabled(not query)
+        self._account_list.verticalScrollBar().setValue(scroll)
         self._refresh_session_count()
+
+    def _expanded_groups(self) -> set[object]:
+        """返回当前处于展开状态的分组，重建列表后按这个集合还原。"""
+        expanded: set[object] = set()
+        for group in self._account_list.group_items():
+            if group.isExpanded():
+                expanded.add(self._account_list.group_id_of(group))
+        return expanded
+
+    def _remember_expansion(self, item: QTreeWidgetItem) -> None:
+        if AccountTree.is_group_item(item):
+            key = self._account_list.group_id_of(item)
+            self._group_expanded[key] = item.isExpanded()
+
+    def _add_group_item(
+        self,
+        group_id: int | None,
+        name: str,
+        accounts: list[dict],
+        query: str,
+        expanded: set[object],
+        selected: int | None,
+    ) -> None:
+        visible = []
+        for account in accounts:
+            searchable = (
+                f"{account['nickname']} {account['username']} {account['notes']}"
+            ).lower()
+            if not query or query in searchable:
+                visible.append(account)
+        if query and not visible:
+            return
+
+        online = sum(
+            1
+            for account in visible
+            if account["id"] in self._sessions
+            and self._sessions[account["id"]].logged_in
+        )
+        group_item = QTreeWidgetItem()
+        group_item.setData(0, Qt.ItemDataRole.UserRole, -1 if group_id is None else group_id)
+        group_item.setSizeHint(0, QSize(0, GROUP_ROW_HEIGHT))
+        group_item.setFlags(
+            Qt.ItemFlag.ItemIsEnabled
+        )
+        self._account_list.addTopLevelItem(group_item)
+        header = GroupHeaderWidget(group_id, name, len(visible), online)
+        header.menu_requested.connect(self._show_group_menu)
+        self._account_list.setItemWidget(group_item, 0, header)
+        if query:
+            group_item.setExpanded(bool(visible))
+        else:
+            group_item.setExpanded(self._group_expanded.get(group_id, True))
+
+        for account in visible:
+            item = QTreeWidgetItem()
+            item.setData(0, Qt.ItemDataRole.UserRole, int(account["id"]))
+            item.setSizeHint(0, QSize(0, ACCOUNT_ROW_HEIGHT))
+            item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+            group_item.addChild(item)
+
+            row = AccountRow(account["nickname"], account["username"])
+            session = self._sessions.get(account["id"])
+            if session is not None:
+                row.set_status(session.status_text(), session.status_kind())
+            else:
+                row.set_status("未登录", "offline")
+            row.set_active(account["id"] == self._active_account_id)
+            self._account_list.setItemWidget(item, 0, row)
+            self._rows[account["id"]] = row
+            if account["id"] == selected:
+                self._account_list.setCurrentItem(item)
+
 
     def _apply_hint(self, locked: bool) -> None:
         """搜索时把底部提示换成橙色锁定说明，不额外占高度。"""
@@ -1311,15 +1648,125 @@ class MainWindow(QMainWindow):
             HINT_LOCKED_STYLE if locked else HINT_STYLE
         )
 
-    def _apply_account_order(self, ordered_ids: list[int]) -> None:
-        """拖动松手后把新顺序写库并重建列表，会话与任务都不受影响。"""
-        # 重建列表会把当前项滚进视野，这里记住原滚动位置再还原，
-        # 否则拖完会“弹”到激活账号所在的位置（常在列表末尾）。
-        scroll = self._account_list.verticalScrollBar().value()
-        self._store.reorder_accounts(ordered_ids)
+    # ------------------------------------------------------------------ 分组
+    def _show_group_menu(self, group_id: int | None) -> None:
+        if group_id is None:
+            return
+        menu = QMenu(self)
+        rename = menu.addAction("重命名分组")
+        menu.addSeparator()
+        delete = menu.addAction("删除分组")
+        action = menu.exec(QCursor.pos())
+        if action is rename:
+            self._rename_group(group_id)
+        elif action is delete:
+            self._delete_group(group_id)
+
+    def _create_group(self) -> None:
+        name, ok = QInputDialog.getText(
+            self, "新建分组", "分组名称：", text="新建分组"
+        )
+        if not ok:
+            return
+        name = name.strip()
+        if not name:
+            QMessageBox.information(self, "提示", "分组名称不能为空")
+            return
+        if self._group_name_taken(name):
+            QMessageBox.information(self, "提示", f"已有同名分组：{name}")
+            return
+        self._store.create_group(name)
         self._refresh_accounts()
-        self._account_list.verticalScrollBar().setValue(scroll)
-        self._show_toast("账号顺序已保存")
+        self._show_toast(f"已新建分组：{name}")
+
+    def _rename_group(self, group_id: int) -> None:
+        group = next(
+            (g for g in self._store.list_groups() if g["id"] == group_id), None
+        )
+        if group is None:
+            return
+        name, ok = QInputDialog.getText(
+            self, "重命名分组", "分组名称：", text=str(group["name"])
+        )
+        if not ok:
+            return
+        name = name.strip()
+        if not name:
+            QMessageBox.information(self, "提示", "分组名称不能为空")
+            return
+        if name != group["name"] and self._group_name_taken(name):
+            QMessageBox.information(self, "提示", f"已有同名分组：{name}")
+            return
+        self._store.rename_group(group_id, name)
+        self._refresh_accounts()
+        self._show_toast(f"分组已重命名为：{name}")
+
+    def _delete_group(self, group_id: int) -> None:
+        group = next(
+            (g for g in self._store.list_groups() if g["id"] == group_id), None
+        )
+        if group is None:
+            return
+        count = len(self._store.list_accounts_in_group(group_id))
+        text = f"删除分组「{group['name']}」？"
+        if count:
+            text += f"\n\n组内 {count} 个账号会移到「未分组」，会话与正在运行的任务不受影响。"
+        else:
+            text += "\n\n该分组没有账号。"
+        answer = QMessageBox.question(
+            self,
+            "删除分组",
+            text,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._store.delete_group(group_id)
+        self._refresh_accounts()
+        self._show_toast(
+            f"已删除分组，{count} 个账号移到未分组" if count else "已删除分组"
+        )
+
+    def _group_name_taken(self, name: str) -> bool:
+        return any(g["name"] == name for g in self._store.list_groups())
+
+    def _on_account_dropped(
+        self, account_id: int, group_id: int | None, index: int
+    ) -> None:
+        """拖动账号松手：必要时换组，再按落点重排该组顺序。"""
+        account = self._store.get_account(account_id)
+        if account is None:
+            return
+        if account["group_id"] != group_id:
+            self._store.set_account_group(account_id, group_id)
+            target = "未分组" if group_id is None else str(
+                next(
+                    (
+                        g["name"]
+                        for g in self._store.list_groups()
+                        if g["id"] == group_id
+                    ),
+                    "",
+                )
+            )
+            self._show_toast(f"{account['nickname']} → {target}")
+        ids = [
+            item["id"]
+            for item in self._store.list_accounts_in_group(group_id)
+            if item["id"] != account_id
+        ]
+        index = max(0, min(index, len(ids)))
+        ids.insert(index, account_id)
+        self._store.reorder_accounts(ids)
+        self._refresh_accounts()
+
+    def _on_group_dropped(self, ordered_ids: list[int]) -> None:
+        if not ordered_ids:
+            return
+        self._store.reorder_groups(ordered_ids)
+        self._refresh_accounts()
+        self._show_toast("分组顺序已保存")
 
     def _update_row(self, account_id: int) -> None:
         row = self._rows.get(account_id)

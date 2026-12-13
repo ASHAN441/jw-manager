@@ -40,10 +40,26 @@ class AccountStore:
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS groups (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                sort_index INTEGER NOT NULL DEFAULT 0
+            );
             """
         )
         self._migrate_sort_index()
+        self._migrate_group_id()
         self._conn.commit()
+
+    def _migrate_group_id(self) -> None:
+        """老库补 group_id 列；没有分组的账号保持 NULL（界面上归「未分组」）。"""
+        columns = {
+            row["name"]
+            for row in self._conn.execute("PRAGMA table_info(accounts)").fetchall()
+        }
+        if "group_id" not in columns:
+            self._conn.execute("ALTER TABLE accounts ADD COLUMN group_id INTEGER")
 
     def _migrate_sort_index(self) -> None:
         """老库补 sort_index 列，并按原有 id 顺序初始化，避免升级后顺序错乱。"""
@@ -60,17 +76,31 @@ class AccountStore:
         )
 
     def add_account(
-        self, nickname: str, username: str, password: str, notes: str = ""
+        self,
+        nickname: str,
+        username: str,
+        password: str,
+        notes: str = "",
+        group_id: int | None = None,
     ) -> int:
         encrypted = self._encryptor.encrypt(password.encode("utf-8"))
-        next_index = self._conn.execute(
-            "SELECT COALESCE(MAX(sort_index), 0) + 1 FROM accounts"
-        ).fetchone()[0]
+        # sort_index 只在同组内比较，新账号排到所属分组末尾
+        if group_id is None:
+            next_index = self._conn.execute(
+                "SELECT COALESCE(MAX(sort_index), 0) + 1 FROM accounts"
+                " WHERE group_id IS NULL"
+            ).fetchone()[0]
+        else:
+            next_index = self._conn.execute(
+                "SELECT COALESCE(MAX(sort_index), 0) + 1 FROM accounts"
+                " WHERE group_id = ?",
+                (group_id,),
+            ).fetchone()[0]
         cursor = self._conn.execute(
             "INSERT INTO accounts "
-            "(nickname, username, password_enc, notes, created_at, sort_index) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (nickname, username, encrypted, notes, _utcnow(), next_index),
+            "(nickname, username, password_enc, notes, created_at, sort_index, group_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (nickname, username, encrypted, notes, _utcnow(), next_index, group_id),
         )
         self._conn.commit()
         return int(cursor.lastrowid)
@@ -118,17 +148,88 @@ class AccountStore:
             self._conn.execute("DELETE FROM settings WHERE key = 'active_account_id'")
         self._conn.commit()
 
+    _ACCOUNT_COLUMNS = (
+        "a.id, a.nickname, a.username, a.notes, a.created_at, a.last_used_at,"
+        " a.sort_index, a.group_id"
+    )
+
     def list_accounts(self) -> list[dict]:
+        """全量账号，按分组顺序排列，组内按 sort_index；未分组的排在最后。"""
         rows = self._conn.execute(
-            "SELECT id, nickname, username, notes, created_at, last_used_at, sort_index "
-            "FROM accounts ORDER BY sort_index, id"
+            f"SELECT {self._ACCOUNT_COLUMNS} FROM accounts a "
+            "LEFT JOIN groups g ON a.group_id = g.id "
+            "ORDER BY CASE WHEN a.group_id IS NULL THEN 1 ELSE 0 END,"
+            " g.sort_index, a.sort_index, a.id"
         ).fetchall()
         return [dict(row) for row in rows]
 
+    def list_accounts_in_group(self, group_id: int | None) -> list[dict]:
+        if group_id is None:
+            rows = self._conn.execute(
+                f"SELECT {self._ACCOUNT_COLUMNS} FROM accounts a "
+                "WHERE a.group_id IS NULL ORDER BY a.sort_index, a.id"
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                f"SELECT {self._ACCOUNT_COLUMNS} FROM accounts a "
+                "WHERE a.group_id = ? ORDER BY a.sort_index, a.id",
+                (group_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    # ------------------------------------------------------------------ 分组
+    def list_groups(self) -> list[dict]:
+        rows = self._conn.execute(
+            "SELECT id, name, sort_index FROM groups ORDER BY sort_index, id"
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def create_group(self, name: str) -> int:
+        next_index = self._conn.execute(
+            "SELECT COALESCE(MAX(sort_index), 0) + 1 FROM groups"
+        ).fetchone()[0]
+        cursor = self._conn.execute(
+            "INSERT INTO groups (name, sort_index) VALUES (?, ?)",
+            (name, next_index),
+        )
+        self._conn.commit()
+        return int(cursor.lastrowid)
+
+    def rename_group(self, group_id: int, name: str) -> None:
+        self._conn.execute("UPDATE groups SET name = ? WHERE id = ?", (name, group_id))
+        self._conn.commit()
+
+    def delete_group(self, group_id: int) -> int:
+        """删除分组，组内账号回到未分组；返回被移出的账号数。"""
+        moved = self._conn.execute(
+            "SELECT COUNT(*) FROM accounts WHERE group_id = ?", (group_id,)
+        ).fetchone()[0]
+        with self._conn:
+            self._conn.execute(
+                "UPDATE accounts SET group_id = NULL WHERE group_id = ?", (group_id,)
+            )
+            self._conn.execute("DELETE FROM groups WHERE id = ?", (group_id,))
+        return int(moved)
+
+    def reorder_groups(self, ordered_ids: list[int]) -> None:
+        if not ordered_ids:
+            return
+        with self._conn:
+            self._conn.executemany(
+                "UPDATE groups SET sort_index = ? WHERE id = ?",
+                [(index + 1, group_id) for index, group_id in enumerate(ordered_ids)],
+            )
+
+    def set_account_group(self, account_id: int, group_id: int | None) -> None:
+        self._conn.execute(
+            "UPDATE accounts SET group_id = ? WHERE id = ?", (group_id, account_id)
+        )
+        self._conn.commit()
+
     def get_account(self, account_id: int) -> dict | None:
         row = self._conn.execute(
-            "SELECT id, nickname, username, notes, created_at, last_used_at "
-            "FROM accounts WHERE id = ?",
+            "SELECT id, nickname, username, notes, created_at, last_used_at,"
+            " sort_index, group_id FROM accounts WHERE id = ?",
             (account_id,),
         ).fetchone()
         return dict(row) if row else None
