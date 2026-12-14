@@ -294,20 +294,23 @@ class MainWindowSelectionTest(unittest.TestCase):
         self.assertIn("批量评教", self.window._batch_eval_button.text())
         self.tree.set_selection([self.first, self.second], emit=True)
         self.assertEqual(self.window._batch_eval_button.text(), "批量评教选中（2）")
-        self.assertEqual(self.window._close_all_button.text(), "关闭选中会话（2）")
+        # 批量关闭不跟随选择，文案固定
+        self.assertEqual(self.window._close_all_button.text(), "批量关闭会话")
         self.assertEqual(self.window._login_all_button.text(), "登录选中（2）")
 
-    def test_close_only_selected_sessions(self) -> None:
-        first_session = _SessionStub(self.first, "甲")
-        third_session = _SessionStub(self.third, "丙")
-        self.window._sessions = {self.first: first_session, self.third: third_session}
+    def test_close_all_ignores_selection(self) -> None:
+        """批量关闭永远关掉所有已打开会话，多选不影响它。"""
+        self.window._sessions = {
+            self.first: _SessionStub(self.first, "甲"),
+            self.third: _SessionStub(self.third, "丙"),
+        }
         self.tree.set_selection([self.first], emit=True)
         with patch.object(self.window, "_show_toast"):
             with patch.object(
                 QMessageBox, "exec", return_value=QMessageBox.StandardButton.Yes
             ):
                 self.window._close_all_sessions()
-        self.assertEqual(list(self.window._sessions), [self.third])
+        self.assertEqual(self.window._sessions, {})
 
 
 if __name__ == "__main__":

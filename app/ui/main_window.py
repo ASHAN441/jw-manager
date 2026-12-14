@@ -108,14 +108,12 @@ HINT_LOCKED_STYLE = (
 )
 
 
-def close_all_prompt(
-    count: int, busy: int, scoped: bool = False
-) -> tuple[str, bool]:
-    """返回「关闭会话」确认框的文案，以及是否按警告样式处理。
+def close_all_prompt(count: int, busy: int) -> tuple[str, bool]:
+    """返回「批量关闭会话」确认框的文案，以及是否按警告样式处理。
 
-    scoped=True 表示只关闭选中的账号，文案要写明「选中的」。
+    批量关闭始终针对所有已打开的会话，与多选无关。
     """
-    text = f"将关闭{'选中的 ' if scoped else ' '}{count} 个会话并清除 Cookie，账号会保留。"
+    text = f"将关闭 {count} 个会话并清除 Cookie，账号会保留。"
     if busy:
         text += f"\n\n其中 {busy} 个正在运行任务，关闭会同时停止。"
     return text, busy > 0
@@ -2038,9 +2036,7 @@ class MainWindow(QMainWindow):
             if chosen
             else "批量评教（已登录账号）"
         )
-        self._close_all_button.setText(
-            f"关闭选中会话（{chosen}）" if chosen else "批量关闭会话"
-        )
+        self._close_all_button.setText("批量关闭会话")
         if self._batch_login_active:
             self._login_all_button.setText("登录中…")
             self._login_all_button.setEnabled(False)
@@ -2051,13 +2047,7 @@ class MainWindow(QMainWindow):
             offline = self._offline_account_ids()
             self._login_all_button.setText("全部登录" if offline else "全部已登录")
             self._login_all_button.setEnabled(bool(offline))
-        scoped = chosen > 0
-        closable = [
-            account_id
-            for account_id in self._sessions
-            if not scoped or account_id in set(self._selected_ids())
-        ]
-        self._close_all_button.setEnabled(bool(closable))
+        self._close_all_button.setEnabled(bool(self._sessions))
 
     def _update_selection_ui(self) -> None:
         ids = self._selected_ids()
@@ -2818,24 +2808,18 @@ class MainWindow(QMainWindow):
         self._show_toast("会话已关闭，Cookie 已清除")
 
     def _close_all_sessions(self) -> None:
-        selected = set(self._selected_ids())
-        targets = [
-            account_id
-            for account_id in self._sessions
-            if not selected or account_id in selected
-        ]
+        # 「批量关闭」始终针对所有已打开的会话，与多选无关
+        targets = list(self._sessions)
         count = len(targets)
         if not count:
-            self._show_toast(
-                "选中的账号没有打开的会话" if selected else "当前没有打开的会话"
-            )
+            self._show_toast("当前没有打开的会话")
             return
         busy = sum(
             1 for account_id in targets if self._sessions[account_id].is_busy
         )
-        text, warning = close_all_prompt(count, busy, scoped=bool(selected))
+        text, warning = close_all_prompt(count, busy)
         box = QMessageBox(self)
-        box.setWindowTitle("关闭选中会话？" if selected else "批量关闭会话？")
+        box.setWindowTitle("批量关闭会话？")
         box.setIcon(
             QMessageBox.Icon.Warning if warning else QMessageBox.Icon.Question
         )
