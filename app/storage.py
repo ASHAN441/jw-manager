@@ -83,6 +83,17 @@ class AccountStore:
         notes: str = "",
         group_id: int | None = None,
     ) -> int:
+        with self._conn:
+            return self._insert_account(nickname, username, password, notes, group_id)
+
+    def import_accounts(self, rows: list[tuple[str, str, str, str]]) -> None:
+        """整批写入，任何一行加密或写入失败都回滚。"""
+        with self._conn:
+            for nickname, username, password, notes in rows:
+                self._insert_account(nickname, username, password, notes, None)
+
+    def _insert_account(self, nickname: str, username: str, password: str,
+                        notes: str, group_id: int | None) -> int:
         encrypted = self._encryptor.encrypt(password.encode("utf-8"))
         # sort_index 只在同组内比较，新账号排到所属分组末尾
         if group_id is None:
@@ -102,7 +113,6 @@ class AccountStore:
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (nickname, username, encrypted, notes, _utcnow(), next_index, group_id),
         )
-        self._conn.commit()
         return int(cursor.lastrowid)
 
     def reorder_accounts(self, ordered_ids: list[int]) -> None:

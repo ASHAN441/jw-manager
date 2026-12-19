@@ -74,6 +74,29 @@ class AccountActionTest(unittest.TestCase):
         self._app.processEvents()
         self.tree = self.window._account_list
 
+    def test_csv_atomic_import(self):
+        from app.security import EncryptionError
+        path = Path(self._tmp.name) / "test.csv"
+        header = "nickname,username,password\n"
+        rows = "甲,u4,p4\n乙,u5,p5\n"
+        with patch("app.ui.main_window.QFileDialog.getOpenFileName",
+                   return_value=(str(path), "")), patch.object(
+            QMessageBox, "critical"
+        ) as error, patch.object(QMessageBox, "information"):
+            path.write_text(header + rows + "丙,u6,", encoding="utf8")
+            self.window._import_csv()
+            self.assertEqual(len(self.store.list_accounts()), 3)
+            path.write_text(header + rows + rows, encoding="gbk")
+            with patch.object(self.store._encryptor, "encrypt",
+                              side_effect=[b"p4", EncryptionError("failed")]):
+                self.window._import_csv()
+            self.assertEqual(error.call_count, 2)
+            self.assertEqual(len(self.store.list_accounts()), 3)
+            self.window._import_csv()
+            self.assertEqual(len(self.store.list_accounts()), 5)
+            self.assertIn("乙", [x["nickname"] for x in self.store.list_accounts()
+                                if x["username"] == "u5"])
+
     def test_clipboard_expiry_preserves_later_copy(self):
         with patch.object(QApplication, "clipboard") as get_clipboard:
             clipboard = get_clipboard.return_value

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import csv
+import io
+import sqlite3
 import html
 import time
 from pathlib import Path
@@ -3085,8 +3087,13 @@ class MainWindow(QMainWindow):
         if not path:
             return
         try:
-            with open(path, "r", encoding="utf-8-sig", newline="") as handle:
-                reader = csv.DictReader(handle)
+            raw = Path(path).read_bytes()
+            try:
+                content = raw.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                content = raw.decode("gb18030")
+            with io.StringIO(content, newline="") as handle:
+                reader = csv.DictReader(handle, strict=True)
                 required = {"nickname", "username", "password"}
                 if not required.issubset(reader.fieldnames or []):
                     QMessageBox.critical(
@@ -3095,7 +3102,9 @@ class MainWindow(QMainWindow):
                         "CSV 表头必须包含 nickname、username、password（notes 可选）。",
                     )
                     return
-                imported = 0
+                if len(set(reader.fieldnames)) != len(reader.fieldnames):
+                    raise ValueError("CSV 表头存在重复列")
+                rows = []
                 skipped = 0
                 existing = {
                     str(item["username"]) for item in self._store.list_accounts()
@@ -3105,16 +3114,17 @@ class MainWindow(QMainWindow):
                     username = (row.get("username") or "").strip()
                     password = row.get("password") or ""
                     notes = (row.get("notes") or "").strip()
-                    if not nickname or not username or not password:
-                        continue
+                    if None in row or not nickname or not username or not password:
+                        raise ValueError(f"第 {reader.line_num} 行列数异常或缺少昵称、学号、密码")
                     if username in existing:
                         skipped += 1
                         continue
-                    self._store.add_account(nickname, username, password, notes)
+                    rows.append((nickname, username, password, notes))
                     existing.add(username)
-                    imported += 1
-        except OSError as exc:
-            QMessageBox.critical(self, "导入失败", str(exc))
+            self._store.import_accounts(rows)
+            imported = len(rows)
+        except (OSError, ValueError, csv.Error, EncryptionError, sqlite3.Error) as exc:
+            QMessageBox.critical(self, "导入失败", f"本次未导入任何账号。{exc}")
             return
         self._refresh_accounts()
         message = f"成功导入 {imported} 个账号。"
