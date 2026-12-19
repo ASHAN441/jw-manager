@@ -6,7 +6,8 @@ import unittest
 
 from unittest.mock import Mock, patch
 from PySide6.QtCore import QUrl
-from app.web import DEFAULT_LOGIN_URL
+from app.web import DEFAULT_LOGIN_URL, SYSTEM_URLS
+from app.session import trusted_login_url
 from app.session import AccountSession, account_initial, build_login_script
 
 
@@ -46,6 +47,19 @@ class SessionHelpersTest(unittest.TestCase):
         session._login_in_progress = False
         AccountSession._during_login(session, session.result)("timeout")
         session.result.assert_not_called()
+
+    def test_only_intranet_presets_receive_credentials(self):
+        for _, url in SYSTEM_URLS:
+            self.assertTrue(trusted_login_url(QUrl(url + "?time=1#login")))
+        for url in (DEFAULT_LOGIN_URL.replace(".cn/", ".cn.invalid/"),
+                    DEFAULT_LOGIN_URL.replace(".cn/", ".cn:8080/"),
+                    DEFAULT_LOGIN_URL + "/other", "file:///login_slogin.html"):
+            self.assertFalse(trusted_login_url(QUrl(url)))
+            session = Mock(base_url=DEFAULT_LOGIN_URL, _pending_login=("u", "pw"))
+            session.view.url.return_value = QUrl(url)
+            AccountSession._on_load_finished(session, True)
+            session.page.runJavaScript.assert_not_called()
+            session._login_failed.assert_called_once()
 
     def test_account_initial(self) -> None:
         self.assertEqual(account_initial("张三"), "张")

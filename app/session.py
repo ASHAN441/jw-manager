@@ -28,6 +28,7 @@ from .eval import (
 from .meta import APP_NAME
 from .web import (
     DEFAULT_LOGIN_URL,
+    SYSTEM_URLS,
     evaluation_url,
     is_login_page_url,
     standard_user_agent,
@@ -53,16 +54,27 @@ def account_initial(name: str) -> str:
     return text[-2:] if text[0].isdigit() else text[0]
 
 
+def trusted_login_url(url: QUrl) -> bool:
+    target = QUrl(url)
+    target.setQuery(None)
+    target.setFragment(None)
+    return any(target == QUrl(preset) for _, preset in SYSTEM_URLS)
+
+
 def build_login_script(username: str, password: str, captcha: str | None) -> str:
     """构造自动登录脚本，使用登录页自带的 RSA 公钥加密密码。"""
+    allowed = json.dumps([url for _, url in SYSTEM_URLS])
     captcha_js = "null" if captcha is None else json.dumps(captcha)
     return (
         "(function(){"
+        f"if(!{allowed}.includes(location.origin+location.pathname))return 'untrusted';"
         "var u=document.getElementById('yhm'),p=document.getElementById('mm');"
         "if(!u||!p){return 'fields-missing';}"
+        "var f=u.form;if(!f)return 'no-form';"
+        "if(new URL(f.action).origin!==location.origin)return 'untrusted';"
         f"u.value={json.dumps(username)};"
-        "var base=(typeof _path!=='undefined'?_path:'/jwglxt');"
-        "fetch(base+'/xtgl/login_getPublicKey.html?time='+Date.now())"
+        "fetch(location.origin+'/jwglxt/xtgl/login_getPublicKey.html?time='+Date.now(),"
+        "{redirect:'error'})"
         ".then(function(r){return r.json();})"
         ".then(function(key){"
         "var rsa=new RSAKey();"
@@ -71,7 +83,7 @@ def build_login_script(username: str, password: str, captcha: str | None) -> str
         "p.value=enc;"
         "var h=document.getElementById('hidMm');if(h){h.value=enc;}"
         f"var y=document.getElementById('yzm');if(y&&{captcha_js}!==null){{y.value={captcha_js};}}"
-        "var f=u.form;if(f){f.submit();return 'submitted';}"
+        "if(new URL(f.action).origin===location.origin){f.submit();return 'submitted';}"
         "return 'no-form';"
         "})"
         ".catch(function(e){console.log('login-err',e.message);});"
@@ -284,6 +296,9 @@ class AccountSession(QObject):
             if not ok:
                 self._login_failed("页面加载失败，请检查系统地址和网络")
                 return
+            if not trusted_login_url(QUrl(self.base_url)) or not trusted_login_url(self.view.url()):
+                self._login_failed("仅允许在两个预设内网登录页自动填写账号密码")
+                return
             username, password = self._pending_login
             self._pending_login = None
             probe = (
@@ -333,6 +348,9 @@ class AccountSession(QObject):
                 self._login_failed("已取消登录（需要验证码）")
                 return
             captcha = text.strip()
+        if not trusted_login_url(self.view.url()):
+            self._login_failed("登录页面已更改，已停止自动填写")
+            return
         self.page.runJavaScript(
             build_login_script(username, password, captcha),
             self._during_login(self._on_login_injected),
@@ -340,7 +358,9 @@ class AccountSession(QObject):
         self._login_poll.start()
 
     def _on_login_injected(self, result: object) -> None:
-        if result in ("fields-missing", "no-form"):
+        if result == "untrusted":
+            self._login_failed("登录页或表单地址不受信任")
+        elif result in ("fields-missing", "no-form"):
             self._login_failed("登录页结构异常，请确认系统地址是否正确")
 
     def _on_url_changed(self, url: QUrl) -> None:
