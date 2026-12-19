@@ -89,6 +89,24 @@ class AccountActionTest(unittest.TestCase):
         self.assertIsNone(picked)
         self.assertTrue(info.called)
 
+    def test_edit_credentials_invalidates_session_unless_busy(self):
+        stub = _SessionStub(self.first, busy=True)
+        stub.state = "online"
+        self.window._sessions[self.first] = stub
+        with patch("app.ui.main_window.AccountDialog") as dialog, patch.object(
+            QMessageBox, "warning"
+        ), patch.object(stub, "close") as close:
+            dialog.return_value.exec.return_value = QDialog.DialogCode.Accepted
+            dialog.return_value.result = dict(nickname="甲", username="12345678",
+                                              password="pw", notes="")
+            self.window._edit_account()
+            self.assertEqual(self.store.get_account(self.first)["username"], "u1")
+            stub.is_busy = False
+            self.window._edit_account()
+            close.assert_called_once()
+            self.assertNotIn(self.first, self.window._sessions)
+            self.assertEqual(self.store.get_account(self.first)["username"], "12345678")
+
     def test_edit_uses_selected_account(self) -> None:
         self.tree.set_selection([self.second], emit=True)
         with patch(

@@ -2943,9 +2943,24 @@ class MainWindow(QMainWindow):
             },
         )
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result:
-            self._store.update_account(account_id, **dialog.result)
             session = self._sessions.get(account_id)
-            if session is not None:
+            changed = (dialog.result["username"] != account["username"]
+                       or dialog.result["password"] != password)
+            if changed and session and (session.is_busy or session.state == STATE_LOGGING):
+                QMessageBox.warning(self, "账号使用中", "请等登录或任务结束后再修改学号或密码。")
+                return
+            self._store.update_account(account_id, **dialog.result)
+            if session and changed:
+                self._sessions.pop(account_id)
+                self._stack.removeWidget(session.view)
+                session.close()
+                if account_id == self._active_account_id:
+                    self._stack.setCurrentWidget(self._welcome)
+                    self._refresh_page_url()
+                self._refresh_session_count()
+                self._refresh_taskbar()
+                self._show_toast("登录信息已修改，请重新登录")
+            elif session is not None:
                 session.update_identity(
                     dialog.result["nickname"], dialog.result["username"]
                 )
