@@ -285,6 +285,13 @@ class AccountSession(QObject):
             )
             return
 
+        if self._login_in_progress:
+            if not ok:
+                self._login_failed("登录跳转页面加载失败")
+            else:
+                self._poll_login_result()
+            return
+
         if self._export_state == "loading_timetable":
             if not ok:
                 self._fail_export("课表页面加载失败，请检查网络")
@@ -322,9 +329,6 @@ class AccountSession(QObject):
 
     def _on_url_changed(self, url: QUrl) -> None:
         text = url.toString()
-        if self._login_in_progress and not is_login_page_url(text):
-            self._login_success()
-            return
         if (
             not self._login_in_progress
             and self.logged_in
@@ -345,11 +349,29 @@ class AccountSession(QObject):
         if not self._login_in_progress:
             self._login_poll.stop()
             return
+        current = self.view.url()
+        if not is_login_page_url(current.toString()):
+            home = QUrl(self.base_url).resolved(QUrl("index_initMenu.html"))
+            target = QUrl(current)
+            target.setQuery(None)
+            target.setFragment(None)
+            if target != home:
+                return
+            self.page.runJavaScript(
+                """document.readyState === 'complete' && !document.querySelector('#mm') &&
+                !!document.querySelector("a[href*='login_logout'], [onclick*='logout'], #cdNav, #navbar-tabs, .navbar-nav a[href*='gnmkdm']")""",
+                lambda verified: self._confirm_home(current, verified),
+            )
+            return
         script = (
             "(document.getElementById('tips')"
             "?(document.getElementById('tips').innerText||'').trim():'')"
         )
         self.page.runJavaScript(script, self._on_tips_result)
+
+    def _confirm_home(self, expected: QUrl, verified: object) -> None:
+        if self._login_in_progress and verified is True and self.view.url() == expected:
+            self._login_success()
 
     def _on_tips_result(self, text: object) -> None:
         if not self._login_in_progress:
