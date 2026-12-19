@@ -150,6 +150,7 @@ class AccountSession(QObject):
         self.logged_in = False
         self.quiet = False
 
+        self._attempt = 0
         self._pending_login: tuple[str, str] | None = None
         self._login_in_progress = False
         self._login_after: str | None = None
@@ -257,6 +258,7 @@ class AccountSession(QObject):
         if base_url:
             self.base_url = base_url.strip() or DEFAULT_LOGIN_URL
         self.username = username
+        self._attempt += 1
         self._pending_login = (username, password)
         self._login_in_progress = True
         self._login_after = after
@@ -267,6 +269,15 @@ class AccountSession(QObject):
         self.view.load(QUrl(self.base_url))
         self._login_timeout.start(30000)
         return True
+
+    def _during_login(self, callback):
+        attempt = self._attempt
+
+        def guarded(result):
+            if self._login_in_progress and attempt == self._attempt:
+                callback(result)
+
+        return guarded
 
     def _on_load_finished(self, ok: bool) -> None:
         if self._pending_login is not None:
@@ -281,7 +292,9 @@ class AccountSession(QObject):
             )
             self.page.runJavaScript(
                 probe,
-                lambda need: self._after_captcha_probe(bool(need), username, password),
+                self._during_login(
+                    lambda need: self._after_captcha_probe(bool(need), username, password)
+                ),
             )
             return
 
@@ -308,18 +321,21 @@ class AccountSession(QObject):
     ) -> None:
         captcha: str | None = None
         if need_captcha:
+            attempt = self._attempt
             text, accepted = QInputDialog.getText(
                 self.view,
                 "需要验证码",
                 "系统要求输入验证码，请查看右侧浏览器中的验证码图片后输入：",
             )
+            if not self._login_in_progress or attempt != self._attempt:
+                return
             if not accepted or not text.strip():
                 self._login_failed("已取消登录（需要验证码）")
                 return
             captcha = text.strip()
         self.page.runJavaScript(
             build_login_script(username, password, captcha),
-            self._on_login_injected,
+            self._during_login(self._on_login_injected),
         )
         self._login_poll.start()
 
@@ -360,14 +376,14 @@ class AccountSession(QObject):
             self.page.runJavaScript(
                 """document.readyState === 'complete' && !document.querySelector('#mm') &&
                 !!document.querySelector("a[href*='login_logout'], [onclick*='logout'], #cdNav, #navbar-tabs, .navbar-nav a[href*='gnmkdm']")""",
-                lambda verified: self._confirm_home(current, verified),
+                self._during_login(lambda verified: self._confirm_home(current, verified)),
             )
             return
         script = (
             "(document.getElementById('tips')"
             "?(document.getElementById('tips').innerText||'').trim():'')"
         )
-        self.page.runJavaScript(script, self._on_tips_result)
+        self.page.runJavaScript(script, self._during_login(self._on_tips_result))
 
     def _confirm_home(self, expected: QUrl, verified: object) -> None:
         if self._login_in_progress and verified is True and self.view.url() == expected:
@@ -376,7 +392,7 @@ class AccountSession(QObject):
     def _on_tips_result(self, text: object) -> None:
         if not self._login_in_progress:
             return
-        message = str(text).strip()
+        message = str(text or "").strip()
         if message:
             self._login_failed(message)
 
@@ -390,7 +406,9 @@ class AccountSession(QObject):
         action = self._login_after
         self._login_after = None
         if action == "evaluation":
-            QTimer.singleShot(100, lambda: self.start_evaluation(auto_start=True))
+            attempt = self._attempt
+            QTimer.singleShot(100, lambda: self.logged_in and attempt == self._attempt
+                              and self.start_evaluation(auto_start=True))
 
     def _login_failed(self, message: str) -> None:
         self._login_in_progress = False
@@ -714,6 +732,9 @@ class AccountSession(QObject):
             self._set_detail("已停止")
 
     def close(self) -> None:
+        self._attempt += 1
+        self._login_in_progress = self.logged_in = False
+        self._pending_login = self._login_after = None
         self._login_timeout.stop()
         self._login_poll.stop()
         self._eval_timer.stop()
