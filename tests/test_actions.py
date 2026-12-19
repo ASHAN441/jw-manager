@@ -74,6 +74,22 @@ class AccountActionTest(unittest.TestCase):
         self._app.processEvents()
         self.tree = self.window._account_list
 
+    def test_clipboard_expiry_preserves_later_copy(self):
+        with patch.object(QApplication, "clipboard") as get_clipboard:
+            clipboard = get_clipboard.return_value
+            self.window._copy_to_clipboard("secret")
+            clipboard.text.return_value = "other"
+            self.window._clear_clipboard()
+            clipboard.clear.assert_not_called()
+            self.window._copy_to_clipboard("secret")
+            clipboard.text.return_value = "secret"
+            self.window._clear_clipboard()
+            clipboard.clear.assert_called_once()
+            self.window._copy_to_clipboard("secret")
+            self.window._forget_copy()
+            self.window._clear_clipboard()
+            clipboard.clear.assert_called_once()
+
     def test_picked_prefers_selection_over_active(self) -> None:
         self.tree.set_selection([self.second], emit=True)
         self.assertEqual(self.window._picked_account_id("编辑"), self.second)

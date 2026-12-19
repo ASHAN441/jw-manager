@@ -1336,6 +1336,8 @@ class MainWindow(QMainWindow):
         self._clipboard_timer = QTimer(self)
         self._clipboard_timer.setSingleShot(True)
         self._clipboard_timer.timeout.connect(self._clear_clipboard)
+        self._copied_text = None
+        QApplication.clipboard().dataChanged.connect(self._forget_copy)
 
         self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
         self.resize(1180, 720)
@@ -3052,10 +3054,19 @@ class MainWindow(QMainWindow):
 
     def _copy_to_clipboard(self, text: str) -> None:
         QApplication.clipboard().setText(text)
+        self._copied_text = text
         self._clipboard_timer.start(30000)
 
+    def _forget_copy(self) -> None:
+        self._clipboard_timer.stop()
+        self._copied_text = None
+
     def _clear_clipboard(self) -> None:
-        QApplication.clipboard().clear()
+        clipboard = QApplication.clipboard()
+        expected = self._copied_text
+        self._forget_copy()
+        if expected is not None and clipboard.text() == expected:
+            clipboard.clear()
 
     def _show_about(self) -> None:
         text = (
