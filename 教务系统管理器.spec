@@ -26,6 +26,7 @@ a = Analysis(
         ('assets/msyh.ttc', '.'),
         ('assets/msyhbd.ttc', '.'),
         ('app/userscripts/course.js', 'app/userscripts'),
+        ('app/userscripts/swap.js', 'app/userscripts'),
         ('app/userscripts/评教助手.user.js', 'app/userscripts'),
     ],
     hiddenimports=[],

@@ -75,6 +75,7 @@ from ..recognition import (
     valid_student_id,
 )
 from .course_dock import CourseDock
+from .swap_dialog import SwapDialog
 from ..security import EncryptionError
 from ..session import (
     STATE_LOGGING,
@@ -86,7 +87,7 @@ from ..session import (
 from ..storage import AccountStore
 from ..web import DEFAULT_LOGIN_URL, SYSTEM_URLS, external_login_url
 
-MAX_SESSIONS = 5
+MAX_SESSIONS = 10
 DRAG_THRESHOLD = 4
 GROUP_ROW_HEIGHT = 28
 ACCOUNT_ROW_HEIGHT = 52
@@ -1510,6 +1511,12 @@ class MainWindow(QMainWindow):
         )
         self._course_button.clicked.connect(self._show_course)
         side.addWidget(self._course_button)
+        self._swap_button = QPushButton("双账号换课")
+        self._swap_button.setFixedHeight(28)
+        self._swap_button.setStyleSheet(self._course_button.styleSheet())
+        self._swap_button.clicked.connect(self._show_swap)
+        side.addWidget(self._swap_button)
+        self._swap_dialog = None
 
         self._eval_button = QPushButton("评教")
         self._eval_button.setObjectName("eval")
@@ -1683,6 +1690,14 @@ class MainWindow(QMainWindow):
         self._course_dock = CourseDock(self)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._course_dock)
         self._course_dock.hide()
+
+    def _show_swap(self) -> None:
+        if self._swap_dialog is None:
+            self._swap_dialog = SwapDialog(self)
+        self._swap_dialog.refresh()
+        self._swap_dialog.showNormal()
+        self._swap_dialog.raise_()
+        self._swap_dialog.activateWindow()
 
     def _show_course(self) -> None:
         dock = self._course_dock
@@ -2316,7 +2331,7 @@ class MainWindow(QMainWindow):
         self._export_button.setEnabled(can_task)
         self._eval_button.setEnabled(can_task)
         for button in (self._back_button, self._forward_button, self._reload_button):
-            button.setEnabled(getattr(session, "task", None) != "选课")
+            button.setEnabled(getattr(session, "task", None) not in ("选课", "换课"))
         self._refresh_batch_eval_button()
 
     def _refresh_batch_eval_button(self) -> None:
@@ -2890,6 +2905,8 @@ class MainWindow(QMainWindow):
         self._refresh_header()
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        if self._swap_dialog is not None:
+            self._swap_dialog.shutdown()
         self._course_dock.bind(None)
         for session in list(self._sessions.values()):
             session.close()

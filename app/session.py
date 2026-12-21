@@ -190,6 +190,7 @@ class AccountSession(QObject):
         self.profile.downloadRequested.connect(self._on_download_requested)
 
         self.course = CourseTask(self)
+        self.swap_job = None
         self._login_timeout = QTimer(self)
         self._login_timeout.setSingleShot(True)
         self._login_timeout.timeout.connect(self._on_login_timeout)
@@ -216,6 +217,8 @@ class AccountSession(QObject):
         return self.task is not None
 
     def status_text(self) -> str:
+        if self.task == "换课":
+            return "换课中"
         if self.task == "选课":
             return "已暂停" if self.course.status == "已暂停" else "选课中"
         if self.state == STATE_ONLINE and getattr(self, "course", None) and self.course.status == "已选上":
@@ -231,7 +234,7 @@ class AccountSession(QObject):
         return "未登录"
 
     def status_kind(self) -> str:
-        if self.state in (STATE_EVALUATING, STATE_EXPORTING, "course"):
+        if self.state in (STATE_EVALUATING, STATE_EXPORTING, "course", "swap"):
             return "running"
         if self.state == STATE_LOGGING:
             return "logging"
@@ -377,6 +380,8 @@ class AccountSession(QObject):
             and is_login_page_url(text)
         ):
             self.logged_in = False
+            if self.task == "换课":
+                self.stop_task()
             if self.task == "选课":
                 self.course.finish("登录已失效")
             self._emit_state(STATE_OFFLINE, "登录已失效")
@@ -745,13 +750,16 @@ class AccountSession(QObject):
             return
         self.task = None
         self.quiet = False
-        if task == "选课" and not self.logged_in:
+        if task in ("选课", "换课") and not self.logged_in:
             self._emit_state(STATE_OFFLINE, "登录已失效")
         else:
             self._emit_state(STATE_ONLINE, "已登录")
         self.task_finished.emit(self.account_id, task, success)
 
     def stop_task(self) -> None:
+        if self.task == "换课":
+            self.swap_job.stop()
+            return
         if self.task == "选课":
             self.course.finish()
             return
@@ -766,6 +774,8 @@ class AccountSession(QObject):
             self._set_detail("已停止")
 
     def close(self) -> None:
+        if self.task == "换课":
+            self.stop_task()
         self.course.cancel()
         self.task = None
         self._attempt += 1
