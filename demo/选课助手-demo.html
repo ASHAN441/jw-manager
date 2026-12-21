@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>教务系统管理器 · 选课助手交互演示</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#1b3049;font:14px/1.6 "Microsoft YaHei",sans-serif;--blue:#215ee4;--line:#dfe6ef;--muted:#647791;min-width:900px}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:7px;background:white;padding:7px 12px}button,select{cursor:pointer}button:hover:not(:disabled){border-color:#729bf2;background:#f1f6ff}button:disabled{opacity:.48;cursor:default}button.primary,button.primary:hover{background:var(--blue);border-color:var(--blue);color:white}button.primary:hover{background:#164ac0}button:focus-visible{outline:3px solid #9bbafa}
+header,footer,.row,.bar,.item,.head{display:flex;align-items:center;gap:10px}header,footer{background:white;padding:0 21px}header{height:58px;border-bottom:1px solid var(--line);font-size:17px}footer{height:34px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.logo{background:var(--blue);border-radius:9px;padding:5px;color:white}small,.muted,time{color:var(--muted);font-size:12px}.push{margin-left:auto}.pill{display:inline-block;font-size:12px;padding:3px 9px;background:#eaf1ff;color:#2458be;border-radius:5px}.green{background:#e3f7f0;color:#087a5d}
+#app{display:flex;height:calc(100vh - 92px);min-height:605px}nav,aside{background:white;flex:none;overflow:auto}nav{width:225px;padding:19px 14px;display:flex;flex-direction:column;border-right:1px solid var(--line)}nav>strong{padding:0 5px 13px;font-size:16px}.item{width:100%;margin:5px 0;text-align:left;padding:10px 8px;border-color:transparent}.item.active,#entry.on{background:#ebf2ff;border-color:#bfd4ff;color:#184fc9}i{display:grid;place-items:center;background:#e6eefb;color:#3463b1;font-style:normal;font-weight:bold;border-radius:50%;width:36px;height:36px}.item:nth-child(2) i{background:#e2f5ef;color:#18765f}.item small{display:block}.item em{margin-left:auto;font-style:normal;font-size:11px;color:#087a5d}.actions{margin-top:auto;display:grid;gap:7px;padding-top:20px}.actions span{display:block;text-align:center;border:1px solid #e6eaf1;border-radius:6px;color:#718097;padding:5px;font-size:13px}.actions #entry{font-weight:bold}.actions .row>*{flex:1}
+main{flex:1;min-width:0;overflow:auto;padding:22px 24px}.bar{margin-bottom:19px;color:#657990;font-size:13px}.bar b{color:#263f61}.bar button{font-size:12px;padding:5px 9px}
+section{border:1px solid var(--line);background:white;border-radius:12px;overflow:hidden}.banner{background:#163764;color:white;padding:22px;position:relative;overflow:hidden}.banner svg{position:absolute;right:0;bottom:0;width:43%;height:100%;opacity:.45}.banner div{position:relative}h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:1px;margin:5px 0}h2{font-size:16px}.banner small{color:#ccdefa}.tabs{border-bottom:1px solid var(--line);display:flex;gap:25px;padding:0 20px;color:var(--muted)}.tabs>*{padding:14px 0}.tabs b{color:var(--blue);border-bottom:3px solid}.course{display:grid;grid-template-columns:minmax(0,1fr) 94px 68px;align-items:center;gap:10px;border-bottom:1px solid #edf0f5;padding:14px 20px;font-size:13px}.course:last-child{border:0}.course b{font-size:14px;display:block}.course>span:last-child{text-align:right}.course.check{background:#edf4ff;box-shadow:inset 3px 0 var(--blue)}.course.win{background:#eafaf4;color:#047556}.course.title{padding-block:9px;background:#f8fafd;color:var(--muted);font-size:12px}progress{display:block;width:78px;height:5px;border:none;margin-top:5px}progress::-webkit-progress-bar{background:#dce7f4;border-radius:5px}progress::-webkit-progress-value{background:#91a8c5;border-radius:5px}.open progress::-webkit-progress-value{background:#16aa85}.open{color:#098063}.note{margin-top:15px;color:var(--muted);font-size:12px}
+aside{width:336px;border-left:1px solid var(--line);z-index:2}.head{padding:16px 18px;background:#fff;position:sticky;top:0;border-bottom:1px solid var(--line);cursor:grab;touch-action:none;user-select:none;z-index:1}.head button{border:none;padding:3px 6px;font-size:13px;color:#476283}.grip{color:#899bb5;font-size:20px;line-height:1}.inside{padding:18px}.summary{background:#eef4ff;padding:15px;border-radius:9px;margin-bottom:17px;color:#2454b9}.summary b{font-size:17px}.summary p{font-size:13px;margin-top:5px}.summary.done{background:#e3f7f0;color:#067055}
+label{display:block;font-size:13px;margin:12px 0 5px}input[type=text],select{width:100%;font-size:13px}input[type=checkbox]{accent-color:var(--blue);vertical-align:middle}#start{flex:1}#stop{color:#b8383d}.controls{margin:17px 0 10px}.history{border-top:1px solid var(--line);padding-top:14px;margin-top:17px}.history button{padding:3px 7px;font-size:12px}.log{font-size:12px;padding-top:8px;display:flex;gap:9px}.log:first-child{color:#2159c9}time{font-variant-numeric:tabular-nums}#log{max-height:172px;overflow:auto}aside.float{position:fixed;max-height:90vh;border:1px solid #cfdaea;border-radius:12px;box-shadow:0 14px 50px #18396333}aside.fold .inside,[hidden]{display:none!important}.fold .head{border:none}
+@media(max-width:1140px){nav{width:181px;padding:12px 8px}aside{width:300px}main{padding:14px}.course{padding:11px 12px;grid-template-columns:1fr 74px 52px;gap:5px}.course b{font-size:13px}.bar{gap:5px}progress{width:62px}}
+</style>
+<header><svg class="logo" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M2 8l10-5 10 5-10 5zM6 10v7q6 5 12 0v-7M22 8v9"/></svg><b>教务系统管理器</b><small>v1.8.4</small><span class="push pill">离线交互演示</span><small>所有账号与选课结果均为模拟</small></header>
+<div id="app"><nav><strong>账号列表</strong><small>演示分组　·　3 个账号</small><div id="accounts"></div>
+<div class="actions"><small>当前账号操作</small><div class="row"><span>打开登录</span><span>浏览器登录</span></div><span>导出课表</span><button class="on" id="entry">选课助手</button><div class="row"><span>评教</span><span>批量评教</span></div><span>批量关闭会话</span></div></nav>
+<main><div class="bar"><span id="who"></span> / 教务系统 / <b>自主选课</b><button class="push" id="reset">重置当前演示</button></div>
+<section><div class="banner">
+<svg viewBox="0 0 280 120" fill="none" stroke="#9fcaff" stroke-width="1.5" preserveAspectRatio="xMaxYMax meet"><path d="M0 119h280M20 112h260M30 105h250M40 99h231M46 99V60h218v39M36 60h238L155 12zM65 54h180L155 21zM48 66h216M70 66v33m9 0V66m24 0v33m9 0V66m25 0v33m9 0V66m25 0v33m9 0V66m24 0v33m9 0V66m24 0v33m9 0V66"/><circle cx="155" cy="39" r="7"/></svg>
+<div><small>2026–2027 学年　第二学期　/　第 2 轮</small><h1>自主选课</h1>已选 <b id="credits">10.5</b> 学分　 <small>最低 15　最高 45</small></div></div>
+<div class="tabs"><span>主修课程</span><b>通识选修课</b><small class="push" id="total"></small></div>
+<div class="course title"><span>课程 / 教学班</span><span>已选 / 容量</span><span>状态</span></div><div id="list"></div></section>
+<p class="note">演示时每秒检查一门，等待时间加速 10 倍。切换账号后，原账号的模拟任务会继续运行。</p></main>
+<aside id="panel"><div class="head" title="拖动标题栏可变为浮窗"><span class="grip">⠿</span><h2>选课助手</h2><button id="dock" class="push">浮窗</button><button id="fold">收起</button><button id="close" aria-label="关闭面板">✕</button></div>
+<div class="inside"><div class="summary" id="summary"><div class="row"><b id="status"></b><span class="push" id="round"></span></div><p id="detail"></p></div>
+<div class="row"><strong id="owner"></strong><small class="push">通识选修课 · 选 1 门</small></div>
+<label for="key">课程名称包含</label><input type="text" id="key" maxlength="24">
+<label for="scenario">模拟情景</label><select id="scenario"><option>第二轮有人退课</option><option>提交时名额被占用</option><option>一直满班</option><option>出现未知弹窗</option></select>
+<label for="delay">每轮检查间隔</label><select id="delay"><option value="10">10 秒</option><option value="20">20 秒</option><option value="30">30 秒</option></select>
+<label><input type="checkbox" id="auto" checked> 自动确认选课，选中一门后停止</label>
+<div class="row controls"><button class="primary" id="start">开始模拟选课</button><button id="stop">停止</button></div>
+<small>仅操作当前账号。遇到未知弹窗会暂停，等待你核对。</small>
+<div class="history"><div class="row"><strong>运行记录</strong><button id="clear" class="push">清空</button></div><div id="log" aria-live="polite"></div></div></div></aside></div>
+<footer><span id="running"></span><span class="push">本地模拟 · 未连接教务系统</span></footer>
+<script>
+const $=id=>document.getElementById(id);
+const rows=[['环境与健康（学堂在线网课）','0001',200],['世界地理','0001',120],['舞蹈鉴赏（超星网课）','0001',100],['戏曲鉴赏（网课）','0001',150],['市场调研：AI时代的方法与实训','0002',120],['艺术导论（网课）','0001',80]];
+const names=['林一宁','陈星宇','许清禾'];
+function fresh(name){return {name,key:'网课',scenario:0,delay:10,auto:true,state:'待启动',round:0,index:-1,win:-1,logs:[],detail:'按课程顺序检查，跳过已满的教学班。'}}
+const users=names.map(fresh);
+let u=users[0];
+const live=a=>['检查中','等待重查'].includes(a.state);
+const matches=(a,i)=>a.key.trim()&&rows[i][0].includes(a.key.trim());
+function free(a,i){
+ if(i===a.win)return 0;
+ if(!matches(a,i))return [0,20,0,0,79,0][i];
+ if(a.scenario===2||!a.round)return 0;
+ const hits=rows.map((_,j)=>j).filter(j=>matches(a,j));
+ if(a.scenario===0)return +(a.round>=2&&i===(hits[1]??hits[0]));
+ return +(hits.includes(i)&&!a.lost?.includes(i));
+}
+function log(a,msg){a.detail=msg;a.logs.unshift([new Date().toTimeString().slice(0,8),msg]);a.logs.length=Math.min(a.logs.length,50)}
+function plan(a,fn,ms=1000){clearTimeout(a.timer);a.next=fn;a.timer=setTimeout(()=>{if(live(a))fn(a)},ms);render()}
+function begin(a){a.round++;a.index=-1;a.lost=[];a.state='检查中';log(a,'已切换到通识选修课，正在查询');plan(a,scan,550)}
+function scan(a){
+ a.state='检查中';
+ do{a.index++}while(a.index<rows.length&&!matches(a,a.index));
+ if(a.index>=rows.length){a.state='等待重查';log(a,'本轮无可选班，'+a.delay+' 秒后重查');return plan(a,begin,a.delay*100)}
+ const title=rows[a.index][0];
+ if(!free(a,a.index)){log(a,title+' · 已满，跳过');return plan(a,scan)}
+ log(a,title+' · 余 1 人，准备选课');plan(a,submit);
+}
+function submit(a){
+ if(a.scenario===1&&a.index===rows.findIndex((_,j)=>matches(a,j))&&a.round===1){a.lost.push(a.index);log(a,'该教学班已无余量，继续检查');return plan(a,scan)}
+ if(a.scenario===3){a.state='待核对';log(a,'弹窗内容未知，已暂停。请核对后停止。');return render()}
+ if(!a.auto){a.state='待确认';log(a,'是否选择 '+rows[a.index][0]+'？');return render()}
+ success(a)
+}
+function success(a){a.state='已选上';a.win=a.index;log(a,rows[a.win][0]+' · 已增加 2 学分');render()}
+$('start').onclick=()=>{
+ if(live(u)){clearTimeout(u.timer);u.state='已暂停';log(u,'已暂停，保留当前进度');return render()}
+ if(u.state==='待确认')return success(u);
+ if(u.state==='已暂停'){u.state='检查中';return u.next(u)}
+ begin(u)
+};
+$('stop').onclick=()=>{clearTimeout(u.timer);u.state='已停止';u.round=0;u.index=-1;log(u,'已停止后续检查');render()};
+$('reset').onclick=()=>{clearTimeout(u.timer);Object.assign(u,fresh(u.name));sync()};
+$('clear').onclick=()=>{u.logs=[];render()};
+function sync(){
+ $('key').value=u.key;$('scenario').selectedIndex=u.scenario;$('delay').value=u.delay;$('auto').checked=u.auto;render()
+}
+for(const id of ['key','scenario','delay','auto'])$(id).oninput=()=>{Object.assign(u,{key:$('key').value,scenario:$('scenario').selectedIndex,delay:+$('delay').value,auto:$('auto').checked});render()};
+for(const a of users){
+ const b=document.createElement('button');b.className='item';b.innerHTML='<i>'+a.name[0]+'</i><div>'+a.name+'<small>演示账号 0'+(users.indexOf(a)+1)+'</small></div><em></em>';
+ b.onclick=()=>{u=a;sync()};$('accounts').append(b);a.button=b
+}
+function render(){
+ for(const a of users){a.button.classList.toggle('active',a===u);a.button.querySelector('em').textContent=a.state==='待启动'?'在线':a.state}
+ $('running').textContent=users.filter(live).length+' 个账号正在模拟选课';
+ $('owner').textContent=$('who').textContent=u.name;
+ $('credits').textContent=u.win<0?'10.5':'12.5';
+ const count=rows.filter((_,i)=>matches(u,i)).length;
+ $('total').textContent='匹配 '+count+' / '+rows.length+' 门';
+ $('status').textContent=u.state;
+ $('summary').classList.toggle('done',u.win>=0);
+ $('round').textContent=u.round?'第 '+u.round+' 轮':'模拟';
+ $('detail').textContent=count?u.detail:'请填写列表中存在的课程关键词';
+ const editable=['待启动','已停止'].includes(u.state);
+ for(const k of ['key','scenario','delay','auto'])$(k).disabled=!editable;
+ $('start').textContent=live(u)?'暂停':({'已暂停':'继续检查','待确认':'确认模拟选课','已选上':'已完成','待核对':'已暂停'})[u.state]||'开始模拟选课';
+ $('start').disabled=!count||u.win>=0||u.state==='待核对';$('stop').disabled=editable||u.win>=0;
+ $('list').innerHTML=rows.map(([name,code,n],i)=>{
+  const left=free(u,i),win=u.win===i,focus=u.index===i&&u.win<0;
+  return '<div class="course '+(win?'win':focus?'check':'')+'"><div><b>'+name+'</b><small>教学班 '+code+'　·　2 学分</small></div><div class="'+(left?'open':'')+'">'+(n-left)+' / '+n+'<progress max="'+n+'" value="'+(n-left)+'"></progress></div><span class="'+(win?'open':'muted')+'">'+(win?'已选上':!matches(u,i)?'不匹配':left?'余 '+left+' 人':'已满')+'</span></div>'
+ }).join('');
+ $('log').innerHTML=u.logs.map(([t,m])=>'<div class="log"><time>'+t+'</time>'+m+'</div>').join('')||'<div class="note">启动后显示查询和选课结果</div>';
+}
+const panel=$('panel'),head=panel.querySelector('.head');
+function move(x,y){
+ panel.style.left=Math.max(0,Math.min(innerWidth-panel.offsetWidth,x))+'px';
+ panel.style.top=Math.max(0,Math.min(innerHeight-panel.offsetHeight,y))+'px'
+}
+function float(on){panel.classList.toggle('float',on);$('dock').textContent=on?'停靠':'浮窗';if(on)move(innerWidth-panel.offsetWidth-24,72)}
+$('dock').onclick=()=>float(!panel.classList.contains('float'));
+$('fold').onclick=()=>{const on=panel.classList.toggle('fold');if(on&&!panel.classList.contains('float'))float(true);$('fold').textContent=on?'展开':'收起'};
+function show(on){panel.hidden=!on;$('entry').classList.toggle('on',on)}
+$('entry').onclick=()=>show(panel.hidden);$('close').onclick=()=>show(false);
+let drag;
+head.onpointerdown=e=>{if(e.button||e.target.closest('button'))return;const r=panel.getBoundingClientRect();drag=[e.clientX-r.left,e.clientY-r.top];head.setPointerCapture(e.pointerId)};
+head.onpointermove=e=>{if(!drag)return;if(!panel.classList.contains('float'))float(true);move(e.clientX-drag[0],e.clientY-drag[1])};
+head.onlostpointercapture=()=>drag=null;
+function fit(){if(!panel.hidden&&panel.classList.contains('float'))move(panel.offsetLeft,panel.offsetTop)}
+new ResizeObserver(fit).observe(panel);window.onresize=fit;sync();
+</script></html>

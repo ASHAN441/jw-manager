@@ -1,0 +1,44 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const {pathToFileURL}=require('node:url');
+(async()=>{
+ const browser=await chromium.launch({channel:'msedge',headless:true});
+ try{
+  const p=await browser.newPage({viewport:{width:1400,height:870}});
+  const errors=[];
+  p.on('pageerror',e=>errors.push(e.message));
+  p.on('request',r=>{if(!r.url().startsWith('file:')) errors.push(r.url())});
+  p.setDefaultTimeout(10000);
+  await p.goto(pathToFileURL(path.join(__dirname,'../demo/选课助手-demo.html')).href);
+  const click=id=>p.locator('#'+id).click();
+  const wait=text=>p.locator('#status').getByText(text,{exact:true}).waitFor();
+  const scenario=i=>p.selectOption('#scenario',{index:i});
+  const account=i=>p.locator('.item').nth(i).click();
+  await click('start');
+  await p.locator('.check').first().waitFor();
+  await click('start');await wait('已暂停');
+  await account(1);await wait('待启动');await scenario(1);
+  await click('start');await account(0);await wait('已暂停');
+  await click('start');
+  await p.locator('#round',{hasText:'第 2 轮'}).waitFor();
+  await p.locator('#detail',{hasText:'余 1 人'}).waitFor();
+  if(process.argv[2])await p.screenshot({path:process.argv[2]});
+  await wait('已选上');assert.match(await p.innerText('.win'),/舞蹈鉴赏/);
+  assert.equal(await p.innerText('#credits'),'12.5');
+  await account(1);await wait('已选上');assert.match(await p.innerText('#log'),/无余量/);
+  await account(2);await scenario(2);await click('start');await wait('等待重查');
+  await click('stop');await wait('已停止');
+  await scenario(3);await click('start');await wait('待核对');
+  assert(await p.isDisabled('#start'));await click('stop');
+  await click('reset');await p.fill('#key','不存在');assert(await p.isDisabled('#start'));
+  await p.fill('#key','戏曲');await click('auto');await click('start');await wait('待确认');
+  await click('start');await wait('已选上');assert.match(await p.innerText('.win'),/戏曲/);
+  const r=await p.locator('.head').boundingBox();
+  await p.mouse.move(r.x+45,r.y+22);await p.mouse.down();await p.mouse.move(400,230,{steps:8});await p.mouse.up();
+  await p.locator('aside.float').waitFor();assert((await p.locator('#panel').boundingBox()).x<400);
+  await click('fold');assert(!await p.isVisible('#start'));await click('fold');await click('dock');
+  await click('close');assert(!await p.isVisible('#panel'));await click('entry');await wait('已选上');
+  assert.deepEqual(errors,[]);console.log('Offline demo checks passed');
+ }finally{await browser.close()}
+})();
