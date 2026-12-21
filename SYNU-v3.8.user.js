@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         沈师教务助手 · 选课与评教
 // @namespace    http://tampermonkey.net/
-// @version      3.7
+// @version      3.8
 // @description  整合 menghua 评教助手 6.5，手动启动选课或评教，循环查询并选一门名称含网课的课程，支持暂停、停止和本地日志
 // @match        *://192.168.186.200/*
 // @match        *://jwxt.synu.edu.cn/*
@@ -19,6 +19,8 @@ root.innerHTML=`
 :host{all:initial;position:fixed;right:16px;top:12vh;z-index:2147483646;font:14px/1.6 "Microsoft YaHei",sans-serif;color:#18344a}
 section{width:min(338px,92vw);max-height:82vh;overflow:auto;background:white;border-radius:18px;box-shadow:0 14px 48px #102a4840;border:1px solid #dae5eb}
 header,footer,.line{display:flex;align-items:center;gap:9px}
+header{position:sticky;top:0;z-index:1;cursor:grab;touch-action:none;user-select:none}
+header.dragging{cursor:grabbing}
 header{background:#10334a;color:white;padding:15px 18px;font-size:16px;font-weight:bold}
 i{background:#84e6cb;color:#10334a;border-radius:8px;padding:3px 8px;font-style:normal}
 span{margin-left:auto;font-size:12px;color:#c3d7e3}
@@ -37,8 +39,8 @@ hr{border:0;border-top:1px solid #e7edf2;margin:16px 0}
 #logs div{padding:4px 0}time{font:12px monospace;color:#71869a;margin-right:9px}
 #clear{font-size:12px;background:none;padding:3px}
 </style>
-<section><header><i>选</i> 沈师选课助手<span id="mini">待机</span><button id="fold" title="收起或展开">收起</button></header>
-<main><div id="home" hidden><div class="line"><b>已加载</b>v3.7</div>
+<section><header title="按住标题栏拖动"><i>选</i> 沈师选课助手<span id="mini">待机</span><button id="fold" title="收起或展开">收起</button></header>
+<main><div id="home" hidden><div class="line"><b>已加载</b>v3.8</div>
 <article><strong>选课</strong>进入选课页面并查询课程，出现课程列表后即可操作。</article>
 <article><strong>评教</strong>进入教学评价页面，打开未评教师的评价表。</article>
 <small>识别到页面内容后会自动切换。当前不会点击或提交。</small></div><div id="course"><div class="line"><b id="state">待机</b><div>尝试 <em id="count">0</em> 次 · 选一门即停</div></div>
@@ -55,6 +57,39 @@ hr{border:0;border-top:1px solid #e7edf2;margin:16px 0}
 <footer><button style="background:#087f70;color:white;flex:2" id="fill">填写当前教师</button><button id="halt" disabled>停止</button></footer>
 </div><hr><div class="line">运行记录<button id="clear">清空</button></div><div id="logs" aria-live="polite"></div></main></section>`;
 const el=id=>root.getElementById(id);
+const handle=root.querySelector('header');
+let drag=null;
+function placePanel(x,y){
+ const box=host.getBoundingClientRect();
+ if(!box.width||!box.height)return;
+ const left=Math.max(0,Math.min(x,document.documentElement.clientWidth-box.width));
+ const top=Math.max(0,Math.min(y,document.documentElement.clientHeight-box.height));
+ Object.assign(host.style,{right:'auto',left:left+'px',top:top+'px'});
+}
+function keepOnScreen(){
+ if(!host.style.left)return;
+ const box=host.getBoundingClientRect();
+ placePanel(box.left,box.top);
+}
+handle.addEventListener('pointerdown',event=>{
+ if(!event.isPrimary||event.button!==0||event.target.closest('button'))return;
+ const box=host.getBoundingClientRect();
+ handle.setPointerCapture(event.pointerId);
+ drag={id:event.pointerId,x:event.clientX-box.left,y:event.clientY-box.top};
+ handle.classList.add('dragging');
+});
+handle.addEventListener('pointermove',event=>{
+ if(drag?.id===event.pointerId)placePanel(event.clientX-drag.x,event.clientY-drag.y);
+});
+function endDrag(event){
+ if(drag?.id!==event.pointerId)return;
+ drag=null;
+ handle.classList.remove('dragging');
+}
+for(const type of ['pointerup','pointercancel','lostpointercapture'])handle.addEventListener(type,endDrag);
+window.addEventListener('resize',keepOnScreen);
+new ResizeObserver(keepOnScreen).observe(host);
+
 let mode='待机',locked=null,timer,attempts=0;
 const active=()=>mode==='运行中';
 const visible=e=>e && typeof e.getClientRects==="function" && e.getClientRects().length && getComputedStyle(e).visibility==='visible' && !e.matches(':disabled,[aria-disabled=true],.disabled');

@@ -33,7 +33,7 @@ const group=(id,rows,name='课程（超星网课）')=>`<div class="panel panel-
      popup(id===6?'确认退选？':'是否确认选课？',()=>popup(id===3?'对不起，该教学班已无余量，不可选！':'选课成功'));
     }
    </script>`);
-   await p.addScriptTag({path:path.join(__dirname,'../SYNU-v3.7.user.js')});
+   await p.addScriptTag({path:path.join(__dirname,'../SYNU-v3.8.user.js')});
    await p.click('#go');
   }
   await load(group(8,row(8,'0/10'),'世界地理')+group(1,row(1,'已满')+row(2,'5/5')+row(0,'--'))+
@@ -64,6 +64,34 @@ const group=(id,rows,name='课程（超星网课）')=>`<div class="panel panel-
   await p.evaluate(()=>{document.querySelector('button[name=query]').click=()=>{throw Error('模拟查询异常')}});
   await p.locator('#state',{hasText:'已暂停'}).waitFor();
   assert.match(await p.locator('#logs').innerText(),/模拟查询异常/);
-  console.log('Course checks passed');
+  const panel=p.locator('#synu-course-panel');
+  const dragTo=async(x,y)=>{
+   const box=await panel.boundingBox();
+   await p.mouse.move(box.x+65,box.y+25);
+   await p.mouse.down();
+   await p.mouse.move(x+65,y+25,{steps:5});
+   await p.mouse.up();
+  };
+  await dragTo(70,80);
+  let box=await panel.boundingBox();
+  assert.equal(box.x,70);
+  assert.equal(box.y,80);
+  await p.click('#fold');
+  assert.equal(await p.locator('#go').isVisible(),false);
+  assert.equal((await panel.boundingBox()).x,70);
+  await dragTo(1100,670);
+  box=await panel.boundingBox();
+  assert.ok(box.x>800&&box.x+box.width<=1280&&box.y+box.height<=720);
+  await p.click('#fold');
+  await p.locator('#go').waitFor();
+  const fits=()=>p.waitForFunction(()=>{
+   const b=document.getElementById('synu-course-panel').getBoundingClientRect();
+   return b.left>=0&&b.top>=0&&b.right<=innerWidth&&b.bottom<=innerHeight;
+  });
+  await fits();
+  await p.setViewportSize({width:460,height:490});
+  await fits();
+  assert.equal(await p.locator('#state').innerText(),'已暂停');
+  console.log('Course and panel drag checks passed');
  }finally{await browser.close()}
 })();
