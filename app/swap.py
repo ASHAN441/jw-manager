@@ -7,10 +7,17 @@ from datetime import datetime
 from pathlib import Path
 from time import monotonic
 
-from PySide6.QtCore import QObject, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QTimer, QUrl, Signal, Qt
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineScript
 
 from .web import SYSTEM_URLS, course_url
+
+
+def smart_seconds(elapsed):
+    for end, seconds in ((10, 1), (30, 2), (120, 3), (300, 5)):
+        if elapsed < end:
+            return seconds
+    return 10
 
 
 class SwapPage(QWebEnginePage):
@@ -30,7 +37,6 @@ class SwapPage(QWebEnginePage):
 class SwapJob(QObject):
     changed = Signal()
     ended = Signal()
-    interval = 10000
 
     def __init__(self, parent, a, b):
         super().__init__(parent)
@@ -48,10 +54,40 @@ class SwapJob(QObject):
         self.round = self.count = self.serial = 0
         self.started = self.dropped = self.first = self.completed = self.finished = None
         self.submitted = self.selected = False
+        self.fixed_seconds = None
+        self.max_minutes = None
+        self.errors = 0
+        self.next_query = self.deadline = None
         self.timer = QTimer(self, singleShot=True)
+        self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.timeout.connect(self.tick)
         self.watch = QTimer(self, singleShot=True)
-        self.watch.timeout.connect(lambda: self.stop("等待超时，请核对登录、选课时段和已选列表"))
+        self.watch.timeout.connect(lambda: self.problem("等待超时，请核对登录、选课时段和已选列表", True))
+
+    def strategy(self):
+        mode = f"固定 {self.fixed_seconds} 秒" if self.fixed_seconds else "智能变速（1、2、3、5、10 秒）"
+        limit = f"最长等待 {self.max_minutes} 分钟" if self.max_minutes else "持续等待"
+        return mode + " · " + limit
+
+    def expired(self):
+        if self.deadline is not None and monotonic() >= self.deadline:
+            self.stop("已达到最长等待时间，停止查询")
+            return True
+        return False
+
+    def problem(self, message, transient=False):
+        if not self.active:
+            return
+        # 仅重试退选后的只读查询。任何不明确的写入都不得重放。
+        if transient and self.dropped and self.op == "query" and self.errors < 5:
+            self.serial += 1
+            self.watch.stop()
+            self.timer.stop()
+            self.errors += 1
+            self.note(message)
+            self.retry(reload=True)
+        else:
+            self.stop(message)
 
     def note(self, msg):
         self.logs.append(datetime.now().strftime("%H:%M:%S.%f")[:-3] + "  " + msg)
@@ -109,16 +145,23 @@ class SwapJob(QObject):
             return
         self.started = monotonic()
         self.phase = "复核中"
+        self.note(self.strategy())
         self.note("重新核对 A 的已选列表和 B 的容量")
         self.request(0, "owned", lambda _: self.query(), reload=True)
 
     def query(self, reload=False):
+        if self.expired():
+            return
+        self.next_query = None
         self.count += 1
         self.request(1, "query", self.queried, reload=reload)
 
     def queried(self, data):
+        if self.expired():
+            return
+        self.errors = 0
         self.capacity = data["cap"]
-        self.note(f"第 {self.count} 次查询 · {self.capacity}")
+        self.note(f"第 {self.count} 次查询 · {self.capacity} · 耗时 {monotonic()-self.query_start:.3f} 秒")
         if data["free"]:
             if self.first is None:
                 self.first = monotonic()
@@ -133,19 +176,30 @@ class SwapJob(QObject):
         else:
             self.drop()
 
-    def retry(self):
-        self.phase = "等待余量"
-        self.note(f"暂无余量，{self.interval // 1000} 秒后重新查询")
-        self.timer.start(self.interval)
+    def retry(self, reload=False):
+        if self.expired():
+            return
+        self.phase = "重新加载" if reload else "等待余量"
+        now = monotonic()
+        delay = self.fixed_seconds or smart_seconds(now-self.dropped)
+        if self.errors:
+            delay = max(delay, min(300, 30 * 2**(self.errors-1)))
+        self.next_query = now + delay
+        if self.deadline is not None and self.next_query >= self.deadline:
+            self.next_query = self.deadline
+            self.note("剩余等待时间不足一个查询间隔，到期自动停止")
+        else:
+            reason = "异常降频" if self.errors else "暂无余量"
+            self.note(f"{reason}，{delay} 秒后重新查询")
+        self.timer.start(max(1, round(1000*(self.next_query-now))))
 
     def selection(self, data):
         if data.get("lost"):
             self.submitted = False
             if not self.dropped:
                 return self.stop("余量已用完，保留 A 的课程")
-            self.phase = "重新加载"
             self.note("名额已被占用，稍后重新查询")
-            self.timer.start(self.interval)
+            self.retry(reload=True)
             return
         self.request(1, "verifyB", self.enrolled, reload=True)
 
@@ -171,6 +225,8 @@ class SwapJob(QObject):
             self.verify()
         else:
             self.phase = "查询余量"
+            if self.max_minutes:
+                self.deadline = self.dropped + self.max_minutes*60
             self.query()
 
     def verify(self):
@@ -194,6 +250,7 @@ class SwapJob(QObject):
         self.side, self.op, self.callback = side, op, callback
         if op == "query":
             self.round += 1
+            self.query_start = monotonic()
         self.watch.start(30000)
         if not reload:
             self.tick()
@@ -208,22 +265,32 @@ class SwapJob(QObject):
             if not self.valid(serial):
                 return
             if not ok:
-                self.stop("选课页加载失败")
+                self.problem("选课页加载失败", True)
             else:
                 self.timer.start(400)
 
         page.loadFinished.connect(loaded)
-        page.warning.connect(lambda msg: self.stop("网页提示：" + msg[:120])
-                             if self.active and self.pages[side] is page else None)
+        def warning(msg):
+            if self.active and self.pages[side] is page and self.phase != "重新加载":
+                transient = side == 1 and any(k in msg for k in ("频繁", "限流", "系统繁忙", "服务器繁忙", "429"))
+                self.problem("网页提示：" + msg[:120], transient)
+        page.warning.connect(warning)
         page.load(QUrl(self.urls[side]))
 
     def tick(self):
         if not self.valid(self.serial):
             return
         if self.phase in ("等待余量", "重新加载"):
+            if self.expired():
+                return
+            if monotonic() < self.next_query:
+                self.timer.start(max(1, round(1000*(self.next_query-monotonic()))))
+                return
             reload = self.phase == "重新加载"
             self.phase = "查询余量"
             self.query(reload)
+            return
+        if self.op == "query" and self.expired():
             return
         page = self.pages[self.side]
         url = self.urls[self.side]
@@ -245,7 +312,7 @@ class SwapJob(QObject):
             if not isinstance(data, dict):
                 raise ValueError
             if data.get("error"):
-                self.stop(str(data["error"]))
+                self.problem(str(data["error"]), data.get("transient", False))
             elif data.get("wait"):
                 self.timer.start(300)
             else:
@@ -259,6 +326,9 @@ class SwapJob(QObject):
             return "尚未提交"
         now = self.finished or monotonic()
         parts = [f"用时 {now-self.started:.1f} 秒", f"查询 {self.count} 次"]
+        if self.active and self.next_query is not None:
+            title = "距停止" if self.next_query == self.deadline else "下次查询"
+            parts.append(f"{title} {max(0,self.next_query-now):.1f} 秒")
         if self.first:
             parts.append(f"首次余量 +{self.first-self.started:.2f} 秒")
         if self.dropped and self.completed and self.completed > self.dropped:

@@ -5,7 +5,7 @@ from datetime import datetime
 
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
+    QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QSpinBox,
     QPlainTextEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget,
 )
 
@@ -55,6 +55,30 @@ class PairPanel(QWidget):
         for w in (self.check, self.start, self.stop):
             row.addWidget(w)
         root.addLayout(row)
+        options = QHBoxLayout()
+        self.mode = QComboBox()
+        self.mode.addItems(["智能变速查询", "固定间隔查询"])
+        self.mode.setToolTip("从 A 退选成功起，前 10 秒间隔 1 秒，至 30 秒间隔 2 秒，"
+                             "至 2 分钟间隔 3 秒，至 5 分钟间隔 5 秒，之后间隔 10 秒")
+        self.seconds = QSpinBox()
+        self.seconds.setRange(1, 600)
+        self.seconds.setValue(3)
+        self.seconds.setSuffix(" 秒")
+        self.minutes = QSpinBox()
+        self.minutes.setRange(1, 1440)
+        self.minutes.setValue(30)
+        self.minutes.setSuffix(" 分钟")
+        self.forever = QCheckBox("持续等待")
+        self.forever.setChecked(True)
+        for widget in (label("查询策略"), self.mode, self.seconds, label("最长等待"),
+                       self.minutes, self.forever):
+            options.addWidget(widget)
+        options.addStretch()
+        root.addLayout(options)
+        self.mode.currentIndexChanged.connect(self.configure)
+        self.seconds.valueChanged.connect(self.configure)
+        self.minutes.valueChanged.connect(self.configure)
+        self.forever.toggled.connect(self.configure)
         self.status = label("", "font-size:15px;color:#174cae;font-weight:bold")
         self.risk = label("", "background:#fff5e2;color:#89550d;padding:10px;border-radius:6px")
         self.clock = label()
@@ -64,6 +88,13 @@ class PairPanel(QWidget):
         self.courses.currentIndexChanged.connect(self.render)
         job.changed.connect(self.render)
         job.ended.connect(self.done)
+        self.render()
+
+    def configure(self):
+        if self.job.started is not None or not self.job.active:
+            return
+        self.job.fixed_seconds = self.seconds.value() if self.mode.currentIndex() else None
+        self.job.max_minutes = None if self.forever.isChecked() else self.minutes.value()
         self.render()
 
     def inspect(self):
@@ -81,6 +112,11 @@ class PairPanel(QWidget):
         self.check.setEnabled(ready)
         checked = ready and j.phase == "待确认" and j.course == j.courses[self.courses.currentIndex()]
         self.start.setEnabled(checked)
+        editable = j.active and j.started is None
+        self.mode.setEnabled(editable)
+        self.forever.setEnabled(editable)
+        self.seconds.setEnabled(editable and bool(self.mode.currentIndex()))
+        self.minutes.setEnabled(editable and not self.forever.isChecked())
         self.stop.setText("停止本组" if j.active else "关闭本组")
         details = ""
         if checked or j.started:
@@ -90,7 +126,7 @@ class PairPanel(QWidget):
             message = j.logs[-1]
         elif checked:
             message = ("已有余量，先核实 B 选上再退 A。" if j.free_first else
-                       "当前满班，A 先退选，B 立即查询，之后每 10 秒重查。名额可能被其他人选走。")
+                       f"当前满班，A 先退选，B 立即查询。{j.strategy()}。名额可能被其他人选走。")
             message += " 隐藏的时间冲突和资格限制以教务系统提交结果为准。"
         elif j.started:
             message = "任务独立运行中。停止不会撤销提交，请勿手动操作这两个账号的选课页面。"

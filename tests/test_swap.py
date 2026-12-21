@@ -11,7 +11,7 @@ os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu --disable-bac
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from app.storage import AccountStore
-from app.swap import SwapJob, SwapPage
+from app.swap import SwapJob, SwapPage, smart_seconds
 from app.ui.main_window import MainWindow
 
 
@@ -104,9 +104,16 @@ class SwapTests(unittest.TestCase):
             one.start.click()
         self.assertIsNone(one.job.started)
         with patch.object(QMessageBox,"exec",return_value=QMessageBox.StandardButton.Yes):
-            one.job.interval=100
+            two.mode.setCurrentIndex(1)
+            two.seconds.setValue(7)
+            two.forever.setChecked(False)
+            two.minutes.setValue(12)
+            self.assertEqual((two.job.fixed_seconds,two.job.max_minutes),(7,12))
+            self.assertIsNone(one.job.fixed_seconds)
+            self.assertIsNone(one.job.max_minutes)
             one.start.click()
             two.start.click()
+            self.assertFalse(one.mode.isEnabled())
         self.dialog.hide()
         self.wait(lambda:not one.job.active and not two.job.active)
         for p in [one,two]:
@@ -114,6 +121,8 @@ class SwapTests(unittest.TestCase):
         self.assertLess(one.job.dropped,one.job.completed)
         self.assertLess(two.job.completed,two.job.dropped)
         self.assertEqual(one.job.count,3)
+        self.assertIn("1 秒后重新查询",one.log.toPlainText())
+        self.assertIn("耗时",one.log.toPlainText())
         self.assertEqual(len(json.loads(self.window._store.get_setting("swap_history"))),2)
         self.assertFalse(any(s.is_busy for s in self.sessions))
 
@@ -158,7 +167,6 @@ class SwapTests(unittest.TestCase):
             p.check.click()
         self.wait(lambda:all(p.start.isEnabled() for p in groups))
         for p in groups:
-            p.job.interval=100
             p.job.begin()
         self.sessions[0].logged_in=False
         self.wait(lambda:not any(p.job.active for p in groups))
@@ -166,3 +174,38 @@ class SwapTests(unittest.TestCase):
         self.assertFalse(hasattr(groups[0].job,"drop_sent"))
         self.assertTrue(all(p.job.phase=="换课完成" for p in groups[1:]))
         self.assertFalse(any(s.is_busy for s in self.sessions))
+
+    def test_schedule_boundaries(self):
+        self.assertEqual([smart_seconds(x) for x in (0,9.99,10,29.9,30,119.9,120,299.9,300,900)],
+                         [1,1,2,2,3,3,5,5,10,10])
+
+    def test_fixed_backoff_and_deadline(self):
+        p = self.pair()
+        self.wait(lambda:p.start.isEnabled())
+        p.mode.setCurrentIndex(1)
+        p.seconds.setValue(6)
+        p.forever.setChecked(False)
+        p.minutes.setValue(1)
+        j = p.job
+        j.begin()
+        self.wait(lambda:j.phase=="等待余量")
+        self.assertIn("下次查询",j.timing())
+        self.assertEqual(j.timer.interval(),6000)
+        self.assertAlmostEqual(j.deadline-j.dropped,60)
+        with patch("app.swap.monotonic",return_value=j.dropped+7):
+            j.tick()
+            serial=j.serial
+            j.receive(serial,'{"error":"查询受限","transient":true}')
+            self.assertEqual(j.timer.interval(),30000)
+            j.receive(serial,'{"cap":"1/2","free":true}')
+            self.assertFalse(j.submitted)
+        with patch("app.swap.monotonic",return_value=j.dropped+37):
+            j.tick()
+            j.problem("查询超时",True)
+            self.assertIn("距停止",j.timing())
+            self.assertEqual(j.timer.interval(),23000)
+        with patch("app.swap.monotonic",return_value=j.deadline):
+            j.tick()
+        self.assertFalse(j.active)
+        self.assertFalse(j.timer.isActive())
+        self.assertIn("最长等待时间",p.log.toPlainText())

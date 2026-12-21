@@ -11,6 +11,8 @@
   const body = document.body.innerText.replace(/\s+/g,'');
   if (/当前不属于选课阶段|选课时间已结束|登录已失效|请重新登录/.test(body))
     return fail('登录失效或不在选课时段');
+  if(c.op==='query' && /(?:查询|请求|访问|操作)(?:过于|太|过)?频繁|限流|系统繁忙|服务器繁忙|429TooManyRequests|503ServiceUnavailable/i.test(body))
+    return {error:'查询受限或服务繁忙',transient:true};
   const ok = all('#btn_ok,#btn_confirm').find(enabled);
   const box = ok?.closest('.modal,.bootbox,[role=dialog],.layui-layer') ||
     all('.modal,.bootbox,[role=dialog],.layui-layer').find(visible);
