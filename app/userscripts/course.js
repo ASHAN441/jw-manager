@@ -9,11 +9,19 @@
   };
   const heads = () => [...document.querySelectorAll('.kc_head h3')].filter(visible);
   const tab = () => find('#nav_tab a', document, e => visible(e) && /^通识选修课?$/.test(text(e)));
-  const result = (kind, message = '', delay = 350) => JSON.stringify({kind, message, delay});
+  const result = (kind, message = '', delay = 350) => JSON.stringify({kind, message, delay, completed: wins.size});
   const next = (msg, delay) => result('run', msg, delay);
   const pause = msg => result('pause', msg);
   const stop = msg => result('stop', msg);
-  const success = () => result('success', '选课成功 · ' + chosen);
+  const wins = new Set();
+  let courseName;
+  function success() {
+    wins.add(courseName);
+    if (wins.size >= config.goal) return result('success', '选课成功 · ' + chosen);
+    phase = 'tab';
+    attempts = 0;
+    return next('已选上 ' + chosen + '，继续查找下一门', 1000);
+  }
   let phase = 'tab', round = 0, index = 0, attempts = 0, old, opened, chosen, target;
   let confirmed = false, lastBox = '', failed = false, done = false;
   const seen = [], tried = new Set();
@@ -116,7 +124,7 @@
     const name = text(h.querySelector('[id^="kcmc_"] a'));
     if (!name) return pause('无法识别课程名称');
     seen[index] = key(h);
-    if (!name.includes(config.keyword) || !/状态[:：]未选/.test(text(h))) return advance('');
+    if (wins.has(name) || !name.includes(config.keyword) || !/状态[:：]未选/.test(text(h))) return advance('');
     const panel = h.closest('.panel-info');
     const toggle = h.closest('.kc_head')?.querySelector('.expand_close');
     if (!panel || !toggle) return pause('无法定位教学班');
@@ -138,6 +146,7 @@
       counts.push(text(cell) || '未知');
       const m = text(cell).match(/^(\d+)[\/／](\d+)$/);
       if (!m || !cell.classList.contains('rsxx') || +m[1] >= +m[2]) continue;
+      courseName = name;
       chosen = text(row.querySelector('.jxbmc')) || name;
       tried.add(btn.id);
       target = h;

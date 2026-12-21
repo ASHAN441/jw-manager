@@ -57,6 +57,13 @@ class CourseDock(QDockWidget):
         self.key.setMaxLength(48)
         self.key.setPlaceholderText("例如：网课")
         box.addWidget(self.key)
+        target_row = QHBoxLayout()
+        target_row.addWidget(QLabel("本次新增课程"), 1)
+        self.goal = QComboBox()
+        self.goal.addItems(["1 门", "2 门"])
+        self.goal.activated.connect(self.edit)
+        target_row.addWidget(self.goal)
+        box.addLayout(target_row)
         box.addWidget(QLabel("每轮检查间隔"))
         self.delay = QComboBox()
         for seconds in (10, 20, 30):
@@ -72,7 +79,7 @@ class CourseDock(QDockWidget):
         buttons.addWidget(self.go, 1)
         buttons.addWidget(self.stop)
         box.addLayout(buttons)
-        tip = QLabel("选中一门即停。切换账号或关闭面板后仍会继续。停止不能撤回已提交的选课。")
+        tip = QLabel("达到目标即停。切换账号或关闭面板后仍会继续。停止不能撤回已提交的选课。")
         tip.setWordWrap(True)
         tip.setStyleSheet("color:#64748b;font-size:12px")
         box.addWidget(tip)
@@ -121,6 +128,7 @@ class CourseDock(QDockWidget):
                 task.changed.connect(self.refresh)
             self.key.setText(task.keyword if task else "网课")
             self.delay.setCurrentIndex(self.delay.findData(task.interval if task else 10))
+            self.goal.setCurrentIndex(task.goal - 1 if task else 0)
             self.auto.setChecked(task.auto if task else True)
         self.refresh()
 
@@ -128,6 +136,7 @@ class CourseDock(QDockWidget):
         if self.task and not self.task.active:
             self.task.keyword = self.key.text().strip()
             self.task.interval = self.delay.currentData()
+            self.task.goal = self.goal.currentIndex() + 1
             self.task.auto = self.auto.isChecked()
             self.refresh()
 
@@ -143,11 +152,13 @@ class CourseDock(QDockWidget):
         if t and t.session.logged_in:
             msg = "当前账号正在执行其他任务" if not (ready or active) else (
                 t.logs[0][9:] if t.logs else "按页面顺序检查，跳过满班")
+        if t and active:
+            status += f" · 本次已选 {t.completed}/{t.goal} 门"
         self.summary.setText(status + "\n" + msg[:75])
-        for widget in (self.key, self.delay, self.auto):
+        for widget in (self.key, self.delay, self.goal, self.auto):
             widget.setEnabled(ready)
         self.go.setEnabled(bool((active and not t.loading) or (ready and t.keyword)))
-        self.go.setText(("继续" if status == "已暂停" else "暂停") if active else "开始选课")
+        self.go.setText(("继续" if t.status == "已暂停" else "暂停") if active else "开始选课")
         self.stop.setEnabled(active)
         self.log.setPlainText("\n".join(t.logs) if t else "")
 
@@ -177,7 +188,7 @@ class CourseDock(QDockWidget):
             self, "启动选课助手？",
             f"账号　{account.nickname}（{identity}）\n通识选修课名称包含「{t.keyword}」\n"
             f"每轮间隔 {t.interval} 秒，{mode}。\n\n"
-            "将打开自主选课并真实点击选课，选中一门即停。切换账号后仍会运行。继续吗？",
+            f"将打开自主选课并真实点击选课，本次新增 {t.goal} 门后停止。切换账号后仍会运行。继续吗？",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )

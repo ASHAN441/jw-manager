@@ -22,6 +22,8 @@ class CourseTask(QObject):
         self.keyword = "网课"
         self.interval = 10
         self.auto = True
+        self.goal = 1
+        self.completed = 0
         self.status = "待启动"
         self.logs = deque(maxlen=80)
         self.epoch = 0
@@ -51,7 +53,7 @@ class CourseTask(QObject):
         s = self.session
         self.keyword = self.keyword.strip()
         if (not s.logged_in or s.is_busy or s.state != "online" or not self.keyword
-                or self.interval not in (10, 20, 30)):
+                or self.goal not in (1, 2) or self.interval not in (10, 20, 30)):
             return False
         self.url = course_url(s.base_url)
         if self.url not in [course_url(url) for _, url in SYSTEM_URLS]:
@@ -62,7 +64,8 @@ class CourseTask(QObject):
         except OSError as exc:
             self.note(f"读取选课脚本失败：{exc}")
             return False
-        config = dict(keyword=self.keyword, interval=self.interval, auto=self.auto, url=self.url)
+        self.completed = 0
+        config = dict(goal=self.goal, keyword=self.keyword, interval=self.interval, auto=self.auto, url=self.url)
         self.setup = source + "\n(" + json.dumps(config) + ")"
         self.epoch += 1
         self.loading = True
@@ -118,6 +121,7 @@ class CourseTask(QObject):
         self.watch.stop()
         try:
             item = json.loads(raw)
+            self.completed = int(item["completed"])
             kind, msg, delay = item["kind"], item["message"], int(item["delay"])
         except (TypeError, ValueError, KeyError):
             self.finish("脚本未返回结果，请检查页面后重新启动")

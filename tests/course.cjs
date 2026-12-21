@@ -10,7 +10,7 @@ const group=(id,rows,name='课程（超星网课）')=>`<div class="panel panel-
  try{
   const p=await browser.newPage();
   p.setDefaultTimeout(6000);
-  async function load(html){
+  async function load(html,goal=1){
    await p.goto('about:blank');
    if(!html.includes('name="query"'))html=`<title>自主选课</title><button name="query" onclick="events.push(document.querySelector('#nav_tab a').parentElement.className==='active'?'query':'early');document.querySelector('main').innerHTML=document.querySelector('main').innerHTML">查询</button><main>${html}</main>`;
    const tabs=`<ul id="nav_tab"><li class="active">主修课程</li><li><a onclick="events.push('tab');this.parentElement.className='';setTimeout(()=>this.parentElement.className='active',750)">通识选修课</a></li></ul>`;
@@ -33,7 +33,8 @@ const group=(id,rows,name='课程（超星网课）')=>`<div class="panel panel-
      popup(id===6?'确认退选？':'是否确认选课？',()=>popup(id===3?'对不起，该教学班已无余量，不可选！':'选课成功'));
     }
    </script>`);
-   await p.addScriptTag({path:path.join(__dirname,'../SYNU-v3.8.user.js')});
+   await p.addScriptTag({path:path.join(__dirname,'../SYNU-v3.9.user.js')});
+   await p.selectOption('#goal',String(goal));
    await p.click('#go');
   }
   await load(group(8,row(8,'0/10'),'世界地理')+group(1,row(1,'已满')+row(2,'5/5')+row(0,'--'))+
@@ -41,6 +42,11 @@ const group=(id,rows,name='课程（超星网课）')=>`<div class="panel panel-
     group(2,row(3,'2/3')+row(4,'0 / 3')+row(5,'1/3'))+'</template>');
   await p.locator('#state').getByText('选课成功').or(p.locator('#state',{hasText:'选课成功'})).waitFor();
   assert.deepEqual(await p.evaluate(()=>events),['tab','query','open1','open2',3,'是否确认选课？','对不起，该教学班已无余量，不可选！',4,'是否确认选课？','选课成功']);
+  await load(group(11,row(11,'1/2')+row(12,'1/3'))+group(13,row(13,'0/3'))+
+    group(14,row(14,'0/5'),'艺术网课')+group(15,row(15,'0/5'),'其他网课'),2);
+  await p.locator('#state',{hasText:'选课成功'}).waitFor({timeout:12000});
+  assert.equal(await p.innerText('#progress'),'2/2');
+  assert.deepEqual((await p.evaluate(()=>events)).filter(Number.isInteger),[11,14]);
   await load(group(6,row(6,'1/2')));
   await p.locator('#state',{hasText:'已暂停'}).waitFor();
   assert.deepEqual(await p.evaluate(()=>events),['tab','query','open6',6]);

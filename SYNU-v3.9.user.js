@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         沈师教务助手 · 选课与评教
 // @namespace    http://tampermonkey.net/
-// @version      3.8
-// @description  整合 menghua 评教助手 6.5，手动启动选课或评教，循环查询并选一门名称含网课的课程，支持暂停、停止和本地日志
+// @version      3.9
+// @description  整合 menghua 评教助手 6.5，手动启动选课或评教，循环查询并选一至两门名称含网课的课程，支持暂停、停止和本地日志
 // @match        *://192.168.186.200/*
 // @match        *://jwxt.synu.edu.cn/*
 // @grant        none
@@ -40,11 +40,12 @@ hr{border:0;border-top:1px solid #e7edf2;margin:16px 0}
 #clear{font-size:12px;background:none;padding:3px}
 </style>
 <section><header title="按住标题栏拖动"><i>选</i> 沈师选课助手<span id="mini">待机</span><button id="fold" title="收起或展开">收起</button></header>
-<main><div id="home" hidden><div class="line"><b>已加载</b>v3.8</div>
+<main><div id="home" hidden><div class="line"><b>已加载</b>v3.9</div>
 <article><strong>选课</strong>进入选课页面并查询课程，出现课程列表后即可操作。</article>
 <article><strong>评教</strong>进入教学评价页面，打开未评教师的评价表。</article>
-<small>识别到页面内容后会自动切换。当前不会点击或提交。</small></div><div id="course"><div class="line"><b id="state">待机</b><div>尝试 <em id="count">0</em> 次 · 选一门即停</div></div>
+<small>识别到页面内容后会自动切换。当前不会点击或提交。</small></div><div id="course"><div class="line"><b id="state">待机</b><div>尝试 <em id="count">0</em> 次 · 本次已选 <em id="progress">0/1</em> 门</div></div>
 <article><small id="label">仅选名称含“网课”的课程</small><strong id="target"></strong></article>
+<label>本次新增 <select id="goal"><option value="1">1 门</option><option value="2">2 门</option></select></label>　
 <label><input type="checkbox" id="auto" checked> 自动点击确认弹窗</label>
 <p id="hint"></p>
 <footer><button id="go">开始选课</button><button id="pause">暂停</button><button id="stop">停止</button></footer>
@@ -90,6 +91,7 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])handle.addE
 window.addEventListener('resize',keepOnScreen);
 new ResizeObserver(keepOnScreen).observe(host);
 
+const wins=new Set();
 let mode='待机',locked=null,timer,attempts=0;
 const active=()=>mode==='运行中';
 const visible=e=>e && typeof e.getClientRects==="function" && e.getClientRects().length && getComputedStyle(e).visibility==='visible' && !e.matches(':disabled,[aria-disabled=true],.disabled');
@@ -124,13 +126,14 @@ function log(msg){
  if(el('logs').childElementCount>60)el('logs').lastChild.remove();
 }
 function draw(){
- el('target').textContent=locked?.name||'只检查课名含“网课”的课程，选中一门即停止';
+ el('target').textContent=locked?.name||'只检查课名含“网课”的课程，达到本次目标即停止';
  el('count').textContent=attempts;
  el('state').textContent=el('mini').textContent=mode;
  el('go').textContent=locked?'继续':'开始循环选课';
  el('go').disabled=active()||(!locked&&!first()&&!queryButton());
  el('pause').disabled=!active();el('stop').disabled=!locked;
- el('auto').disabled=!!locked;
+ el('auto').disabled=el('goal').disabled=!!locked;
+ el('progress').textContent=wins.size+'/'+el('goal').value;
  el('hint').textContent='每轮先点通识选修课，再点查询。无结果时等 10 秒重试。只选已选人数小于容量的班。'+(el('auto').checked?'自动确认选课，提交后无法撤回。':'弹窗需手动处理。');
 }
 function change(next,msg){
@@ -214,7 +217,13 @@ function response(){
    log(s.slice(0,80));ok.click();
   }
  }else{
-  if(locked.result==='success'||/状态[:：]已选/.test(clean(locked.heading)))return finishCourse('选课成功');
+  if(locked.result==='success'||/状态[:：]已选/.test(clean(locked.heading))){
+   wins.add(locked.course);
+   if(wins.size>=Number(el('goal').value))return finishCourse('选课成功');
+   locked.submitting=false;
+   log('已选 '+wins.size+' 门 · '+locked.course+'，继续查找下一门');
+   draw();return later(beginRound,1000);
+  }
   if(locked.result==='failed'){
    locked.submitting=false;
    return later(scan);
@@ -246,7 +255,7 @@ function scan(){
  }
  locked.keys[locked.index]=clean(h).split('状态')[0];
  const name=courseName(h);
- if(!name.includes('网课')||!/状态[:：]未选/.test(clean(h)))return advance();
+ if(wins.has(name)||!name.includes('网课')||!/状态[:：]未选/.test(clean(h)))return advance();
  locked.name='第 '+locked.round+' 轮 · '+(locked.index+1)+'/'+list.length+' '+name;draw();
  const panel=h.closest('.panel-info');
  const toggle=h.closest('.kc_head')?.querySelector('.expand_close');
@@ -272,13 +281,13 @@ function scan(){
   return advance();
  }
  locked.tried.add(locked.index+'|'+btn.id);
- Object.assign(locked,{heading:h,name:btn.closest('tr').innerText.trim(),submitting:true,confirmed:false,last:'',result:'',wait:0});
+ Object.assign(locked,{heading:h,course:name,name:btn.closest('tr').innerText.trim(),submitting:true,confirmed:false,last:'',result:'',wait:0});
  attempts++;draw();log('点击选课 '+locked.name);btn.click();later(response);
 }
 el('go').onclick=()=>{
  if(active())return;
  if(!locked){
-  locked={round:0};attempts=0;
+  wins.clear();locked={round:0};attempts=0;
  }
  change('运行中','按顺序检查课程');
  step(locked.submitting?response:beginRound);
@@ -286,6 +295,7 @@ el('go').onclick=()=>{
 el('pause').onclick=()=>pause('手动暂停');
 el('stop').onclick=()=>{locked=null;change('已停止','已停止后续操作')};
 el('clear').onclick=()=>el('logs').replaceChildren();
+el('goal').onchange=()=>{wins.clear();change('待机','下次启动按新目标计数')};
 el('auto').onchange=draw;
 el('fold').onclick=()=>{const m=root.querySelector('main');m.hidden=!m.hidden;el('fold').textContent=m.hidden?'展开':'收起'};
 

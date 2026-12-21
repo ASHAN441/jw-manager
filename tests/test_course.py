@@ -136,6 +136,28 @@ class CourseIntegration(unittest.TestCase):
             self.assertFalse(a.timer.isActive() or a.watch.isActive())
             self.assertFalse(self.first.is_busy)
 
+    def test_two_different_courses(self):
+        t = self.first.course
+        d = self.dock
+        d.goal.setCurrentIndex(1)
+        d.edit()
+        self.assertEqual(self.second.course.goal, 1)
+        html = HTML.replace("KEY","网课").replace("panel('课程网课',3,'18/20');",
+            "panel('课程网课',3,'18/20')+panel('课程网课',4,'1/5')+panel('艺术网课',5,'1/5')+panel('其他网课',6,'1/5');")
+        with patch.object(QWebEngineView,"load",lambda v,url:v.setHtml(html,url)):
+            self.assertTrue(t.start())
+        self.wait(lambda:t.completed == 1)
+        self.assertFalse(d.goal.isEnabled())
+        t.pause()
+        self.assertEqual(d.go.text(), "继续")
+        d.go.click()
+        self.wait(lambda:not t.active)
+        self.assertEqual((t.status,t.completed),("已选上",2))
+        events=[]
+        self.first.page.runJavaScript("JSON.stringify(events)",events.append)
+        self.wait(lambda:bool(events))
+        self.assertEqual([v for v in json.loads(events[0]) if isinstance(v,int)],[2,3,5])
+
     def test_unknown_popup(self):
         a=self.first.course
         with patch.object(QWebEngineView,"load",lambda v,url:v.setHtml(
