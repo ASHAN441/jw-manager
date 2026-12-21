@@ -74,6 +74,7 @@ from ..recognition import (
     password_checks,
     valid_student_id,
 )
+from .course_dock import CourseDock
 from ..security import EncryptionError
 from ..session import (
     STATE_LOGGING,
@@ -1501,6 +1502,15 @@ class MainWindow(QMainWindow):
         self._export_button.clicked.connect(self._open_timetable)
         side.addWidget(self._export_button)
 
+        self._course_button = QPushButton("选课助手")
+        self._course_button.setFixedHeight(28)
+        self._course_button.setStyleSheet(
+            "QPushButton{background:#eaf1ff;color:#184fc9;border:1px solid #bfd4ff;"
+            "font-weight:600;padding:3px;} QPushButton:hover{background:#dbeafe;}"
+        )
+        self._course_button.clicked.connect(self._show_course)
+        side.addWidget(self._course_button)
+
         self._eval_button = QPushButton("评教")
         self._eval_button.setObjectName("eval")
         self._eval_button.setFixedHeight(28)
@@ -1670,6 +1680,17 @@ class MainWindow(QMainWindow):
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
         splitter.setSizes([310, 870])
+        self._course_dock = CourseDock(self)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._course_dock)
+        self._course_dock.hide()
+
+    def _show_course(self) -> None:
+        dock = self._course_dock
+        dock.bind(self._active_session())
+        dock.show()
+        if dock.content.isHidden():
+            dock.collapse()
+        dock.raise_()
 
     def _build_welcome(self) -> QWidget:
         widget = QWidget()
@@ -2244,6 +2265,7 @@ class MainWindow(QMainWindow):
 
     def _refresh_header(self) -> None:
         session = self._active_session()
+        self._course_dock.bind(session)
         if session is None:
             self._session_name.setText("未打开会话")
             self._session_user.setText("点击左侧账号开始")
@@ -2293,9 +2315,8 @@ class MainWindow(QMainWindow):
         can_task = session.state == STATE_ONLINE and not session.is_busy
         self._export_button.setEnabled(can_task)
         self._eval_button.setEnabled(can_task)
-        self._back_button.setEnabled(True)
-        self._forward_button.setEnabled(True)
-        self._reload_button.setEnabled(True)
+        for button in (self._back_button, self._forward_button, self._reload_button):
+            button.setEnabled(getattr(session, "task", None) != "选课")
         self._refresh_batch_eval_button()
 
     def _refresh_batch_eval_button(self) -> None:
@@ -2869,6 +2890,7 @@ class MainWindow(QMainWindow):
         self._refresh_header()
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        self._course_dock.bind(None)
         for session in list(self._sessions.values()):
             session.close()
         self._sessions.clear()

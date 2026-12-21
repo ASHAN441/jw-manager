@@ -51,3 +51,8 @@ def timetable_url(login_url: str) -> str:
 def evaluation_url(login_url: str) -> str:
     """根据登录页地址推导出同一主机的学生评教地址。"""
     return _page_url(login_url, EVALUATION_PATH, EVALUATION_QUERY)
+
+
+def course_url(login_url: str) -> str:
+    return _page_url(login_url, "/xsxk/zzxkyzb_cxZzxkYzbIndex.html",
+                     "gnmkdm=N253512&layout=default")
