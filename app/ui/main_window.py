@@ -451,7 +451,7 @@ class AccountDialog(QDialog):
         if not password:
             self._set_hint(
                 self._pwd_hint,
-                f"至少 {MIN_PASSWORD_LENGTH} 位，包含大写、小写、数字和英文特殊字符",
+                f"至少 {MIN_PASSWORD_LENGTH} 位，包含大写、小写、数字和特殊字符（英文符号或全角！）",
             )
         elif pwd_ok:
             self._set_hint(self._pwd_hint, "✓ 密码符合要求", "good")
@@ -481,7 +481,7 @@ class AccountDialog(QDialog):
             self._ok_button.setToolTip("请先填写 8 位纯数字学号")
         elif not acceptable:
             self._ok_button.setToolTip(
-                f"密码至少 {MIN_PASSWORD_LENGTH} 位，并包含大写、小写、数字和英文特殊字符"
+                f"密码至少 {MIN_PASSWORD_LENGTH} 位，并包含大写、小写、数字和特殊字符（英文符号或全角！）"
             )
         elif duplicate:
             self._ok_button.setToolTip("该学号已存在，保存时会再次确认")
@@ -500,7 +500,7 @@ class AccountDialog(QDialog):
                 self,
                 "提示",
                 f"密码至少 {MIN_PASSWORD_LENGTH} 位，并同时包含大写字母、"
-                "小写字母、数字和英文特殊字符",
+                "小写字母、数字和特殊字符（英文符号或全角！）",
             )
             return
         if username in self._existing_usernames:

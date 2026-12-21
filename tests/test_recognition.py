@@ -20,6 +20,15 @@ class PasswordRulesTest(unittest.TestCase):
             {"upper": True, "lower": True, "digit": True, "special": True, "length": True},
         )
 
+    def test_exclamation_width(self) -> None:
+        for mark in ("！", "!"):
+            password = "Abc1234" + mark
+            self.assertTrue(password_checks(password)["special"])
+            self.assertTrue(is_valid_password(password))
+            self.assertEqual(detect_account_info("20240004 " + password + " abc12345").password, password)
+            self.assertFalse(is_valid_password("abc1234" + mark))
+        self.assertFalse(password_checks("Abc1234中")["special"])
+
     def test_missing_requirements(self) -> None:
         checks = password_checks("abc12345")
         self.assertFalse(checks["upper"])

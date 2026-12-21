@@ -43,6 +43,19 @@ class AccountDialogTest(unittest.TestCase):
         finally:
             dialog.close()
 
+    def test_exclamation_preserved_on_accept(self) -> None:
+        for password in ("Abc1234！", "Abc1234!", "Abc！1234!"):
+            with self.subTest(password=password):
+                dialog = AccountDialog(None, "添加账号")
+                try:
+                    dialog._smart_text.setPlainText(f"学号：20240004\n密码：{password}")
+                    dialog._detect()
+                    self.assertTrue(dialog._ok_button.isEnabled())
+                    dialog._accept()
+                    self.assertEqual(dialog.result["password"], password)
+                finally:
+                    dialog.close()
+
     def test_weak_password_disables_ok(self) -> None:
         dialog = AccountDialog(None, "添加账号")
         try:

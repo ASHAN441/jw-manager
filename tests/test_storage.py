@@ -50,6 +50,13 @@ class AccountStoreTest(unittest.TestCase):
         account_id = self.store.add_account("李四", "lisi", "p@ssw0rd")
         self.assertEqual(self.store.get_password(account_id), "p@ssw0rd")
 
+    def test_preserve_exclamation_width_after_reopen(self) -> None:
+        passwords = ("Abc1234！", "Abc1234!")
+        ids = [self.store.add_account("测试", str(i), pwd) for i, pwd in enumerate(passwords)]
+        self.store.close()
+        self.store = AccountStore(self.db_path, DpapiEncryptor())
+        self.assertEqual(tuple(self.store.get_password(i) for i in ids), passwords)
+
     def test_password_is_encrypted_at_rest(self) -> None:
         account_id = self.store.add_account("王五", "wangwu", "plaintext-password")
         connection = sqlite3.connect(self.db_path)
