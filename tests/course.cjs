@@ -24,7 +24,7 @@ const group=(id,rows,name='课程（超星网课）')=>`<div class="panel panel-
      popup(id===6?'确认退选？':'是否确认选课？',()=>popup(id===3?'容量不足':'选课成功'));
     }
    </script>`);
-   await p.addScriptTag({path:path.join(__dirname,'../SYNU-v3.4.user.js')});
+   await p.addScriptTag({path:path.join(__dirname,'../SYNU-v3.5.user.js')});
    await p.click('#go');
   }
   await load(group(8,row(8,'0/10'),'世界地理')+group(1,row(1,'已满')+row(2,'5/5')+row(0,'--'))+
@@ -40,6 +40,17 @@ const group=(id,rows,name='课程（超星网课）')=>`<div class="panel panel-
   await p.click('#stop');
   await p.waitForTimeout(450);
   assert.deepEqual(await p.evaluate(()=>events),['open7',7]);
+  await load(`<title>自主选课</title><button name="query" onclick="events.push('query');setTimeout(()=>{document.querySelector('main').replaceChildren(document.querySelector('template').content.cloneNode(true));document.querySelector('template').remove()},350)">查询</button>
+   <main>该类型无可选课程！</main>
+   <template>${group(1,row(1,'已满'))}</template>
+   <template>${group(2,row(2,'1/2'),'线下课程')+group(1,row(1,'1/2'))}</template>`);
+  await p.locator('#state',{hasText:'选课成功'}).waitFor({timeout:30000});
+  await p.waitForTimeout(10500);
+  assert.deepEqual(await p.evaluate(()=>events),['query','open1','query','open1',1,'是否确认选课？','选课成功']);
+  await load('<title>自主选课</title><button name="query" onclick="events.push(1)">查询</button>');
+  await p.click('#stop');
+  await p.waitForTimeout(10500);
+  assert.deepEqual(await p.evaluate(()=>events),[]);
   console.log('Course checks passed');
  }finally{await browser.close()}
 })();
