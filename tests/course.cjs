@@ -12,7 +12,9 @@ const group=(id,rows,name='课程（超星网课）')=>`<div class="panel panel-
   p.setDefaultTimeout(6000);
   async function load(html){
    await p.goto('about:blank');
-   await p.setContent(html+`<div class="modal" hidden></div><script>
+   if(!html.includes('name="query"'))html=`<title>自主选课</title><button name="query" onclick="events.push(document.querySelector('#nav_tab a').parentElement.className==='active'?'query':'early');document.querySelector('main').innerHTML=document.querySelector('main').innerHTML">查询</button><main>${html}</main>`;
+   const tabs=`<ul id="nav_tab"><li class="active">主修课程</li><li><a onclick="events.push('tab');this.parentElement.className='';setTimeout(()=>this.parentElement.className='active',750)">通识选修课</a></li></ul>`;
+   await p.setContent(tabs+html+`<div class="modal" hidden></div><script>
     window.events=[];
     function popup(text,action){
      const box=document.querySelector('.modal');
@@ -21,36 +23,36 @@ const group=(id,rows,name='课程（超星网课）')=>`<div class="panel panel-
     }
     function choose(id){
      events.push(id);
-     popup(id===6?'确认退选？':'是否确认选课？',()=>popup(id===3?'容量不足':'选课成功'));
+     popup(id===6?'确认退选？':'是否确认选课？',()=>popup(id===3?'对不起，该教学班已无余量，不可选！':'选课成功'));
     }
    </script>`);
-   await p.addScriptTag({path:path.join(__dirname,'../SYNU-v3.5.user.js')});
+   await p.addScriptTag({path:path.join(__dirname,'../SYNU-v3.6.user.js')});
    await p.click('#go');
   }
   await load(group(8,row(8,'0/10'),'世界地理')+group(1,row(1,'已满')+row(2,'5/5')+row(0,'--'))+
     '<a onclick="this.replaceWith(document.querySelector(\'template\').content.cloneNode(true))">[点此查看更多]</a><template>'+
     group(2,row(3,'2/3')+row(4,'0 / 3')+row(5,'1/3'))+'</template>');
   await p.locator('#state').getByText('选课成功').or(p.locator('#state',{hasText:'选课成功'})).waitFor();
-  assert.deepEqual(await p.evaluate(()=>events),['open1','open2',3,'是否确认选课？','容量不足',4,'是否确认选课？','选课成功']);
+  assert.deepEqual(await p.evaluate(()=>events),['tab','query','open1','open2',3,'是否确认选课？','对不起，该教学班已无余量，不可选！',4,'是否确认选课？','选课成功']);
   await load(group(6,row(6,'1/2')));
   await p.locator('#state',{hasText:'已暂停'}).waitFor();
-  assert.deepEqual(await p.evaluate(()=>events),['open6',6]);
+  assert.deepEqual(await p.evaluate(()=>events),['tab','query','open6',6]);
   await load(group(7,row(7,'1/2')));
   await p.locator('.modal').waitFor();
   await p.click('#stop');
   await p.waitForTimeout(450);
-  assert.deepEqual(await p.evaluate(()=>events),['open7',7]);
-  await load(`<title>自主选课</title><button name="query" onclick="events.push('query');setTimeout(()=>{document.querySelector('main').replaceChildren(document.querySelector('template').content.cloneNode(true));document.querySelector('template').remove()},350)">查询</button>
+  assert.deepEqual(await p.evaluate(()=>events),['tab','query','open7',7]);
+  await load(`<title>自主选课</title><button name="query" onclick="events.push(document.querySelector('#nav_tab a').parentElement.className==='active'?'query':'early');setTimeout(()=>{document.querySelector('main').replaceChildren(document.querySelector('template').content.cloneNode(true));document.querySelector('template').remove()},350)">查询</button>
    <main>该类型无可选课程！</main>
    <template>${group(1,row(1,'已满'))}</template>
    <template>${group(2,row(2,'1/2'),'线下课程')+group(1,row(1,'1/2'))}</template>`);
   await p.locator('#state',{hasText:'选课成功'}).waitFor({timeout:30000});
   await p.waitForTimeout(10500);
-  assert.deepEqual(await p.evaluate(()=>events),['query','open1','query','open1',1,'是否确认选课？','选课成功']);
+  assert.deepEqual(await p.evaluate(()=>events),['tab','query','open1','tab','query','open1',1,'是否确认选课？','选课成功']);
   await load('<title>自主选课</title><button name="query" onclick="events.push(1)">查询</button>');
   await p.click('#stop');
   await p.waitForTimeout(10500);
-  assert.deepEqual(await p.evaluate(()=>events),[]);
+  assert.deepEqual(await p.evaluate(()=>events),['tab']);
   console.log('Course checks passed');
  }finally{await browser.close()}
 })();

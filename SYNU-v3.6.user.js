@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         沈师教务助手 · 选课与评教
 // @namespace    http://tampermonkey.net/
-// @version      3.5
+// @version      3.6
 // @description  整合 menghua 评教助手 6.5，手动启动选课或评教，循环查询并选一门名称含网课的课程，支持暂停、停止和本地日志
 // @match        *://192.168.186.200/*
 // @match        *://jwxt.synu.edu.cn/*
@@ -38,7 +38,7 @@ hr{border:0;border-top:1px solid #e7edf2;margin:16px 0}
 #clear{font-size:12px;background:none;padding:3px}
 </style>
 <section><header><i>选</i> 沈师选课助手<span id="mini">待机</span><button id="fold" title="收起或展开">收起</button></header>
-<main><div id="home" hidden><div class="line"><b>已加载</b>v3.5</div>
+<main><div id="home" hidden><div class="line"><b>已加载</b>v3.6</div>
 <article><strong>选课</strong>进入选课页面并查询课程，出现课程列表后即可操作。</article>
 <article><strong>评教</strong>进入教学评价页面，打开未评教师的评价表。</article>
 <small>识别到页面内容后会自动切换。当前不会点击或提交。</small></div><div id="course"><div class="line"><b id="state">待机</b><div>尝试 <em id="count">0</em> 次 · 选一门即停</div></div>
@@ -87,7 +87,7 @@ function draw(){
  el('go').disabled=active()||(!locked&&!first()&&!queryButton());
  el('pause').disabled=!active();el('stop').disabled=!locked;
  el('auto').disabled=!!locked;
- el('hint').textContent='每轮结束等 10 秒，按当前条件重新查询。只选已选人数小于容量的班。'+(el('auto').checked?'自动确认选课，提交后无法撤回。':'弹窗需手动处理。');
+ el('hint').textContent='每轮先点通识选修课，再点查询。无结果时等 10 秒重试。只选已选人数小于容量的班。'+(el('auto').checked?'自动确认选课，提交后无法撤回。':'弹窗需手动处理。');
 }
 function change(next,msg){
  clearTimeout(timer);mode=next;log(msg);draw();
@@ -105,14 +105,34 @@ function queryButton(){
 function repeat(){
  locked.name='第 '+locked.round+' 轮结束，10 秒后重新查询';
  log(locked.name);draw();
- timer=setTimeout(()=>{
+ timer=setTimeout(beginRound,10000);
+}
+function elective(){
+ return [...document.querySelectorAll('#nav_tab a')].find(a=>visible(a)&&/^通识选修课?$/.test(clean(a)));
+}
+function selected(){
+ return elective()?.parentElement.classList.contains('active');
+}
+function beginRound(){
   if(dialog())return pause('请先处理已有弹窗');
   if([...document.querySelectorAll('.nodata')].some(e=>visible(e)&&clean(e).includes('当前不属于选课阶段')))
    return pause('当前不属于选课阶段');
+  const tab=elective();
+  if(!tab)return pause('未找到通识选修课标签');
+  locked={round:locked.round+1,index:0,keys:[],tried:new Set(),wait:0,name:'第 '+(locked.round+1)+' 轮，切换到通识选修课'};
+  log(locked.name);draw();tab.click();
+  timer=setTimeout(runQuery,600);
+}
+function runQuery(){
+  if(dialog())return pause('请先处理已有弹窗');
+  if(!selected()||!queryButton()){
+   if(++locked.wait>=30)return pause('通识选修课或查询按钮未就绪');
+   return later(runQuery);
+  }
   const query=queryButton();
   if(!query)return pause('查询按钮不可用，请检查登录状态');
   const old=first();
-  locked={round:locked.round+1,index:0,keys:[],tried:new Set(),wait:0,name:'第 '+(locked.round+1)+' 轮，等待查询结果'};
+  locked.wait=0;locked.name='第 '+locked.round+' 轮，查询通识选修课';
   log(locked.name);draw();query.click();
   function waitForResults(){
    if(dialog())return pause('查询出现弹窗，请核对');
@@ -123,7 +143,6 @@ function repeat(){
    later(waitForResults);
   }
   later(waitForResults);
- },10000);
 }
 function response(){
  const ok=dialog();
@@ -132,7 +151,7 @@ function response(){
   const s=clean(box);
   if(!el('auto').checked||box===document.body||/退选|退课|删除|缴费|支付|注销/.test(s))
    return pause('请手动核对弹窗');
-  const failed=/已满|容量不足|人数已达|选课失败|时间冲突|余量不足|名额不足/.test(s);
+  const failed=/已满|无余量|容量不足|人数已达|选课失败|时间冲突|余量不足|名额不足/.test(s);
   const success=!failed&&/选课成功|选择成功|已成功选|选课操作成功/.test(s);
   const confirm=/确认|确定|是否/.test(s)&&/选课|选择|选中|选该|选此/.test(s);
   if(!failed&&!success&&!confirm)return pause('未知弹窗，请核对选课结果');
@@ -155,6 +174,7 @@ function response(){
  later(response);
 }
 function scan(){
+ if(!selected())return pause('已离开通识选修课');
  if(dialog())return pause('请先处理已有弹窗');
  const list=headings(), h=list[locked.index];
  for(const [i,key] of locked.keys.entries())if(!list[i]||clean(list[i]).split('状态')[0]!==key)
@@ -206,10 +226,10 @@ function scan(){
 el('go').onclick=()=>{
  if(active())return;
  if(!locked){
-  locked={round:1,index:0,keys:[],tried:new Set(),wait:0};attempts=0;
+  locked={round:0};attempts=0;
  }
  change('运行中','按顺序检查课程');
- if(locked.submitting)response();else if(!first())repeat();else scan();
+ if(locked.submitting)response();else beginRound();
 };
 el('pause').onclick=()=>pause('手动暂停');
 el('stop').onclick=()=>{locked=null;change('已停止','已停止后续操作')};
