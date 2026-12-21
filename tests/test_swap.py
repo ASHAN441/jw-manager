@@ -104,6 +104,7 @@ class SwapTests(unittest.TestCase):
             one.start.click()
         self.assertIsNone(one.job.started)
         with patch.object(QMessageBox,"exec",return_value=QMessageBox.StandardButton.Yes):
+            one.mode.setCurrentIndex(0)
             two.mode.setCurrentIndex(1)
             two.seconds.setValue(7)
             two.forever.setChecked(False)
@@ -167,6 +168,7 @@ class SwapTests(unittest.TestCase):
             p.check.click()
         self.wait(lambda:all(p.start.isEnabled() for p in groups))
         for p in groups:
+            p.mode.setCurrentIndex(0)
             p.job.begin()
         self.sessions[0].logged_in=False
         self.wait(lambda:not any(p.job.active for p in groups))
@@ -174,6 +176,19 @@ class SwapTests(unittest.TestCase):
         self.assertFalse(hasattr(groups[0].job,"drop_sent"))
         self.assertTrue(all(p.job.phase=="换课完成" for p in groups[1:]))
         self.assertFalse(any(s.is_busy for s in self.sessions))
+
+    def test_default_five_seconds(self):
+        panel = self.pair()
+        self.wait(lambda: panel.start.isEnabled())
+        self.assertEqual(panel.mode.currentText(), "固定间隔查询")
+        self.assertTrue(panel.seconds.isEnabled())
+        self.assertEqual(panel.seconds.value(), 5)
+        panel.job.begin()
+        self.wait(lambda: panel.job.phase == "等待余量")
+        self.assertEqual(panel.job.count, 2)
+        self.assertEqual(panel.job.timer.interval(), 5000)
+        self.assertIn("5 秒后重新查询", panel.log.toPlainText())
+        panel.stop.click()
 
     def test_schedule_boundaries(self):
         self.assertEqual([smart_seconds(x) for x in (0,9.99,10,29.9,30,119.9,120,299.9,300,900)],

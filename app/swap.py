@@ -54,7 +54,7 @@ class SwapJob(QObject):
         self.round = self.count = self.serial = 0
         self.started = self.dropped = self.first = self.completed = self.finished = None
         self.submitted = self.selected = False
-        self.fixed_seconds = None
+        self.fixed_seconds = 5
         self.max_minutes = None
         self.errors = 0
         self.next_query = self.deadline = None

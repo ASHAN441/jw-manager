@@ -58,11 +58,12 @@ class PairPanel(QWidget):
         options = QHBoxLayout()
         self.mode = QComboBox()
         self.mode.addItems(["智能变速查询", "固定间隔查询"])
-        self.mode.setToolTip("从 A 退选成功起，前 10 秒间隔 1 秒，至 30 秒间隔 2 秒，"
+        self.mode.setCurrentIndex(1)
+        self.mode.setToolTip("固定模式在每次查询结束后等待指定秒数。智能模式从 A 退选成功起，前 10 秒间隔 1 秒，至 30 秒间隔 2 秒，"
                              "至 2 分钟间隔 3 秒，至 5 分钟间隔 5 秒，之后间隔 10 秒")
         self.seconds = QSpinBox()
         self.seconds.setRange(1, 600)
-        self.seconds.setValue(3)
+        self.seconds.setValue(job.fixed_seconds)
         self.seconds.setSuffix(" 秒")
         self.minutes = QSpinBox()
         self.minutes.setRange(1, 1440)
