@@ -16,6 +16,13 @@ const group=(id,rows,name='课程（超星网课）')=>`<div class="panel panel-
    const tabs=`<ul id="nav_tab"><li class="active">主修课程</li><li><a onclick="events.push('tab');this.parentElement.className='';setTimeout(()=>this.parentElement.className='active',750)">通识选修课</a></li></ul>`;
    await p.setContent(tabs+html+`<div class="modal" hidden></div><script>
     window.events=[];
+    // Reproduce the site's incompatible callback signature in the page realm.
+    for(const key of ['filter','map','some','find']){
+     const original=Array.prototype[key];
+     Array.prototype[key]=function(fn,ctx){
+      return original.call(this,(item,index)=>fn.call(ctx,index,item,this));
+     };
+    }
     function popup(text,action){
      const box=document.querySelector('.modal');
      box.hidden=false;box.innerHTML=text+'<button id="btn_ok">确定</button>';
@@ -26,7 +33,7 @@ const group=(id,rows,name='课程（超星网课）')=>`<div class="panel panel-
      popup(id===6?'确认退选？':'是否确认选课？',()=>popup(id===3?'对不起，该教学班已无余量，不可选！':'选课成功'));
     }
    </script>`);
-   await p.addScriptTag({path:path.join(__dirname,'../SYNU-v3.6.user.js')});
+   await p.addScriptTag({path:path.join(__dirname,'../SYNU-v3.7.user.js')});
    await p.click('#go');
   }
   await load(group(8,row(8,'0/10'),'世界地理')+group(1,row(1,'已满')+row(2,'5/5')+row(0,'--'))+
@@ -53,6 +60,10 @@ const group=(id,rows,name='课程（超星网课）')=>`<div class="panel panel-
   await p.click('#stop');
   await p.waitForTimeout(10500);
   assert.deepEqual(await p.evaluate(()=>events),['tab']);
+  await load(group(9,row(9,'1/2')));
+  await p.evaluate(()=>{document.querySelector('button[name=query]').click=()=>{throw Error('模拟查询异常')}});
+  await p.locator('#state',{hasText:'已暂停'}).waitFor();
+  assert.match(await p.locator('#logs').innerText(),/模拟查询异常/);
   console.log('Course checks passed');
  }finally{await browser.close()}
 })();
