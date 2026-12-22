@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections import deque
 from datetime import datetime
 from pathlib import Path
@@ -25,7 +26,9 @@ class CourseTask(QObject):
         self.goal = 1
         self.completed = 0
         self.status = "待启动"
-        self.logs = deque(maxlen=80)
+        self.exact = False
+        self.store = None
+        self.logs = deque(maxlen=200)
         self.epoch = 0
         self.url = ""
         self.loading = False
@@ -43,8 +46,18 @@ class CourseTask(QObject):
     def active(self):
         return self.session.task == "选课"
 
+    def attach_store(self, store):
+        self.store = store
+        self.logs.extend(store.course_history(self.session.account_id, self.logs.maxlen))
+
     def note(self, message):
-        self.logs.appendleft(datetime.now().strftime("%H:%M:%S ") + message)
+        entry = datetime.now().strftime("%Y-%m-%d %H:%M:%S ") + message
+        self.logs.appendleft(entry)
+        if self.store is not None:
+            try:
+                self.store.record_course(self.session.account_id, entry)
+            except sqlite3.Error as exc:
+                self.logs.appendleft("记录保存失败：" + str(exc))
         if self.active:
             self.session._set_detail(message)
         self.changed.emit()
@@ -53,7 +66,7 @@ class CourseTask(QObject):
         s = self.session
         self.keyword = self.keyword.strip()
         if (not s.logged_in or s.is_busy or s.state != "online" or not self.keyword
-                or self.goal not in (1, 2) or self.interval not in (10, 20, 30)):
+                or (self.exact and self.goal != 1) or self.goal not in (1, 2) or self.interval not in (10, 20, 30)):
             return False
         self.url = course_url(s.base_url)
         if self.url not in [course_url(url) for _, url in SYSTEM_URLS]:
@@ -65,14 +78,14 @@ class CourseTask(QObject):
             self.note(f"读取选课脚本失败：{exc}")
             return False
         self.completed = 0
-        config = dict(goal=self.goal, keyword=self.keyword, interval=self.interval, auto=self.auto, url=self.url)
+        config = dict(exact=self.exact, goal=self.goal, keyword=self.keyword, interval=self.interval, auto=self.auto, url=self.url)
         self.setup = source + "\n(" + json.dumps(config) + ")"
         self.epoch += 1
         self.loading = True
         self.status = "加载中"
         s.task = "选课"
         s._emit_state("course", "打开自主选课")
-        self.note("打开自主选课 · " + self.keyword)
+        self.note("打开自主选课 · " + ("指定课程：" if self.exact else "关键词：") + self.keyword)
         self.watch.start(45000)
         s.view.load(QUrl(self.url))
         return True

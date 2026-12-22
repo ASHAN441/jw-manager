@@ -1803,6 +1803,7 @@ class MainWindow(QMainWindow):
         session.view.urlChanged.connect(
             lambda _url, aid=account_id: self._on_session_url_changed(aid)
         )
+        session.course.attach_store(self._store)
         self._sessions[account_id] = session
         self._stack.addWidget(session.view)
         self._refresh_accounts()

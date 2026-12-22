@@ -81,6 +81,33 @@ class CourseIntegration(unittest.TestCase):
             time.sleep(.01)
         self.assertTrue(condition(), [list(s.course.logs) for s in (self.first,self.second)])
 
+    def test_pick_exact_and_history(self):
+        s, d = self.first, self.dock
+        html = HTML.replace("无关课程", "课程KEY进阶")
+        loaded = []
+        s.view.loadFinished.connect(loaded.append)
+        s.view.setHtml(html + "<script>document.querySelector('a').click();queryList()</script>", course_url(s.base_url))
+        self.wait(lambda: any(loaded))
+        with patch.object(QMessageBox, "information") as info, patch(
+                "app.ui.course_dock.QInputDialog.getItem", return_value=("课程KEY", True)) as pick:
+            d.pick.click()
+            self.wait(lambda: s.course.exact or info.called)
+            info.assert_not_called()
+            self.assertEqual(pick.call_args.args[3], ["课程KEY", "课程KEY进阶"])
+        with patch.object(QWebEngineView, "load", lambda view, url: view.setHtml(html, url)):
+            self.assertTrue(s.course.start())
+        self.wait(lambda: not s.course.active)
+        events = []
+        s.page.runJavaScript("JSON.stringify(events)", events.append)
+        self.wait(lambda: bool(events))
+        self.assertNotIn(0, json.loads(events[0]))
+        self.assertIn(3, json.loads(events[0]))
+        for i in range(205):
+            s.course.note(f"记录{i}")
+        store = s.course.store
+        self.assertTrue(any(x.endswith("记录0") for x in store.course_history(s.account_id)))
+        self.assertFalse(store.course_history(self.second.account_id))
+
     def test_concurrent(self):
         w, d = self.window, self.dock
         a, b = self.first.course, self.second.course

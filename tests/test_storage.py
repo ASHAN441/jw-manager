@@ -37,6 +37,15 @@ class AccountStoreTest(unittest.TestCase):
         self.store.close()
         shutil.rmtree(self.tmp_path, ignore_errors=True)
 
+    def test_course_history_after_reopen(self):
+        self.store.record_course(1, "开始")
+        self.store.record_course(2, "其他账号")
+        self.store.record_course(1, "结束")
+        self.store.close()
+        self.store = AccountStore(self.db_path, DpapiEncryptor())
+        self.assertEqual(self.store.course_history(1, 1), ["结束"])
+        self.assertEqual(self.store.course_history(1), ["结束", "开始"])
+
     def test_add_and_list_account(self) -> None:
         account_id = self.store.add_account("张三", "zhangsan", "secret123", "一班")
         accounts = self.store.list_accounts()

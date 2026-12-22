@@ -1,7 +1,7 @@
 """主窗口共用一个可停靠面板，配置和任务由当前账号持有。"""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDockWidget, QHBoxLayout, QLabel, QLineEdit,
+    QDialog, QInputDialog, QCheckBox, QComboBox, QDockWidget, QHBoxLayout, QLabel, QLineEdit,
     QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -52,9 +52,17 @@ class CourseDock(QDockWidget):
         self.summary.setWordWrap(True)
         self.summary.setTextFormat(Qt.TextFormat.PlainText)
         box.addWidget(self.summary)
-        box.addWidget(QLabel("通识选修课  ·  课程名称包含"))
+        row = QHBoxLayout()
+        self.exact = QCheckBox("指定完整课名")
+        self.exact.clicked.connect(self.edit)
+        self.pick = QPushButton("从本页选课名")
+        self.pick.clicked.connect(self.pick_course)
+        row.addWidget(self.exact)
+        row.addWidget(self.pick)
+        box.addWidget(QLabel("通识选修课 · 默认按关键词匹配"))
+        box.addLayout(row)
         self.key = QLineEdit()
-        self.key.setMaxLength(48)
+        self.key.setMaxLength(1024)
         self.key.setPlaceholderText("例如：网课")
         box.addWidget(self.key)
         target_row = QHBoxLayout()
@@ -84,10 +92,10 @@ class CourseDock(QDockWidget):
         tip.setStyleSheet("color:#64748b;font-size:12px")
         box.addWidget(tip)
         row = QHBoxLayout()
-        row.addWidget(QLabel("运行记录"), 1)
-        clear = QPushButton("清空")
-        clear.clicked.connect(self.clear)
-        row.addWidget(clear)
+        row.addWidget(QLabel("运行记录 · 最近 200 条"), 1)
+        self.history = QPushButton("全部记录")
+        self.history.clicked.connect(self.show_history)
+        row.addWidget(self.history)
         box.addLayout(row)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
@@ -126,6 +134,7 @@ class CourseDock(QDockWidget):
             self.task = task
             if task:
                 task.changed.connect(self.refresh)
+            self.exact.setChecked(bool(task and task.exact))
             self.key.setText(task.keyword if task else "网课")
             self.delay.setCurrentIndex(self.delay.findData(task.interval if task else 10))
             self.goal.setCurrentIndex(task.goal - 1 if task else 0)
@@ -134,6 +143,9 @@ class CourseDock(QDockWidget):
 
     def edit(self):
         if self.task and not self.task.active:
+            self.task.exact = self.exact.isChecked()
+            if self.task.exact:
+                self.goal.setCurrentIndex(0)
             self.task.keyword = self.key.text().strip()
             self.task.interval = self.delay.currentData()
             self.task.goal = self.goal.currentIndex() + 1
@@ -151,21 +163,61 @@ class CourseDock(QDockWidget):
         msg = "请先登录左侧账号"
         if t and t.session.logged_in:
             msg = "当前账号正在执行其他任务" if not (ready or active) else (
-                t.logs[0][9:] if t.logs else "按页面顺序检查，跳过满班")
+                t.logs[0].split(" ", 2)[-1] if t.logs else "按页面顺序检查，跳过满班")
         if t and active:
             status += f" · 本次已选 {t.completed}/{t.goal} 门"
         self.summary.setText(status + "\n" + msg[:75])
-        for widget in (self.key, self.delay, self.goal, self.auto):
+        for widget in (self.key, self.delay, self.exact, self.pick, self.auto):
             widget.setEnabled(ready)
+        self.history.setEnabled(bool(t))
+        self.goal.setEnabled(ready and not self.exact.isChecked())
+        self.key.setPlaceholderText("输入完整课程名称" if self.exact.isChecked() else "例如：网课")
         self.go.setEnabled(bool((active and not t.loading) or (ready and t.keyword)))
         self.go.setText(("继续" if t.status == "已暂停" else "暂停") if active else "开始选课")
         self.stop.setEnabled(active)
         self.log.setPlainText("\n".join(t.logs) if t else "")
 
-    def clear(self):
-        if self.task:
-            self.task.logs.clear()
-            self.refresh()
+    def show_history(self):
+        t = self.task
+        if not t:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t.session.nickname + " · 全部选课记录")
+        dialog.resize(680, 500)
+        view = QPlainTextEdit()
+        view.setReadOnly(True)
+        view.setPlainText("\n".join(t.store.course_history(t.session.account_id)))
+        QVBoxLayout(dialog).addWidget(view)
+        dialog.exec()
+
+    def pick_course(self):
+        t = self.task
+        if not t:
+            return
+
+        def choose(raw):
+            if t is not self.task or t.session.is_busy:
+                return
+            names = sorted(set((raw or "").splitlines()))
+            if not names:
+                QMessageBox.information(self, "读取课程", "请先在自主选课页切换到通识选修课并查询，或直接勾选指定完整课名并输入。")
+                return
+            name, ok = QInputDialog.getItem(self, "指定通识选修课", "当前页面已加载的课程（同名教学班均可）", names, 0, False)
+            if ok and t is self.task and not t.session.is_busy:
+                self.exact.setChecked(True)
+                self.key.setText(name)
+                self.edit()
+
+        t.session.page.runJavaScript(r"""
+            (() => {
+              const active = [...document.querySelectorAll('#nav_tab .active a')]
+                .some(a => /^通识选修课?$/.test(a.innerText.replace(/\s+/g,'')));
+              if (!active) return '';
+              return [...document.querySelectorAll('.kc_head h3 [id^="kcmc_"] a')]
+                .filter(a => a.getClientRects().length)
+                .map(a => a.innerText.trim().replace(/\s+/g,' ')).filter(Boolean).join('\n');
+            })()
+        """, t.world, choose)
 
     def halt(self):
         if self.task:
@@ -186,7 +238,7 @@ class CourseDock(QDockWidget):
         mode = "自动确认选课弹窗" if t.auto else "弹窗由你确认，网页也可能直接提交"
         answer = QMessageBox.question(
             self, "启动选课助手？",
-            f"账号　{account.nickname}（{identity}）\n通识选修课名称包含「{t.keyword}」\n"
+            f"账号　{account.nickname}（{identity}）\n通识选修课{'全名匹配' if t.exact else '名称包含'}「{t.keyword}」\n"
             f"每轮间隔 {t.interval} 秒，{mode}。\n\n"
             f"将打开自主选课并真实点击选课，本次新增 {t.goal} 门后停止。切换账号后仍会运行。继续吗？",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,

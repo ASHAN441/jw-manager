@@ -25,6 +25,13 @@ class AccountStore:
     def _init_schema(self) -> None:
         self._conn.executescript(
             """
+            CREATE TABLE IF NOT EXISTS course_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id INTEGER NOT NULL,
+                entry TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS course_history_account ON course_history(account_id, id);
+
             CREATE TABLE IF NOT EXISTS accounts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 nickname TEXT NOT NULL,
@@ -333,6 +340,16 @@ class AccountStore:
             (key, value),
         )
         self._conn.commit()
+
+    def course_history(self, account_id, limit=-1):
+        return [row[0] for row in self._conn.execute(
+            "SELECT entry FROM course_history WHERE account_id=? ORDER BY id DESC LIMIT ?",
+            (account_id, limit))]
+
+    def record_course(self, account_id, entry):
+        with self._conn:
+            self._conn.execute("INSERT INTO course_history(account_id, entry) VALUES (?, ?)",
+                               (account_id, entry))
 
     def close(self) -> None:
         self._conn.close()

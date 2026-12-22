@@ -124,7 +124,7 @@
     const name = text(h.querySelector('[id^="kcmc_"] a'));
     if (!name) return pause('无法识别课程名称');
     seen[index] = key(h);
-    if (wins.has(name) || !name.includes(config.keyword) || !/状态[:：]未选/.test(text(h))) return advance('');
+    if (wins.has(name) || (config.exact ? name !== config.keyword.replace(/\s+/g, '') : !name.includes(config.keyword)) || !/状态[:：]未选/.test(text(h))) return advance('');
     const panel = h.closest('.panel-info');
     const toggle = h.closest('.kc_head')?.querySelector('.expand_close');
     if (!panel || !toggle) return pause('无法定位教学班');
