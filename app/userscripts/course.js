@@ -8,7 +8,9 @@
     for (const e of root.querySelectorAll(selector)) if (test(e)) return e;
   };
   const heads = () => [...document.querySelectorAll('.kc_head h3')].filter(visible);
-  const tab = () => find('#nav_tab a', document, e => visible(e) && /^通识选修课?$/.test(text(e)));
+  const category = config.category ?? '通识选修课';
+  const pattern = category === '主修课程' ? /^主修课程$/ : /^通识选修课?$/;
+  const tab = () => find('#nav_tab a', document, e => visible(e) && pattern.test(text(e)));
   const result = (kind, message = '', delay = 350) => JSON.stringify({kind, message, delay, completed: wins.size});
   const next = (msg, delay) => result('run', msg, delay);
   const pause = msg => result('pause', msg);
@@ -75,28 +77,28 @@
       find('.modal,.bootbox,[role=dialog],.layui-layer') || ok?.parentElement;
     if (phase === 'response') return response(box, ok);
     if (box) return pause('页面已有弹窗，请先核对');
-    const elective = tab();
+    const categoryTab = tab();
     if (phase === 'tab') {
-      if (!elective) return ++attempts > 30 ? pause('未找到通识选修课') : next();
+      if (!categoryTab) return ++attempts > 30 ? pause('未找到' + category) : next();
       index = attempts = seen.length = 0;
       opened = null;
       tried.clear();
       phase = 'query';
-      elective.click();
-      return next('第 ' + (++round) + ' 轮 · 切换到通识选修课', 650);
+      categoryTab.click();
+      return next('第 ' + (++round) + ' 轮 · 切换到' + category, 650);
     }
     if (phase === 'query') {
       const query = find('button[name=query],#searchBox button', document,
         e => visible(e) && text(e) === '查询');
-      if (!elective?.parentElement.classList.contains('active') || !query)
-        return ++attempts > 25 ? pause('请检查通识选修课和查询按钮') : next();
+      if (!categoryTab?.parentElement.classList.contains('active') || !query)
+        return ++attempts > 25 ? pause('请检查' + category + '和查询按钮') : next();
       old = heads()[0];
       attempts = 0;
       phase = 'wait';
       query.click();
-      return next('第 ' + round + ' 轮 · 查询通识选修课', 550);
+      return next('第 ' + round + ' 轮 · 查询' + category, 550);
     }
-    if (!elective?.parentElement.classList.contains('active')) return pause('已离开通识选修课');
+    if (!categoryTab?.parentElement.classList.contains('active')) return pause('已离开' + category);
     const list = heads();
     if (phase === 'wait') {
       if (!list.length || old === list[0]) {

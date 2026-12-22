@@ -81,9 +81,29 @@ class CourseIntegration(unittest.TestCase):
             time.sleep(.01)
         self.assertTrue(condition(), [list(s.course.logs) for s in (self.first,self.second)])
 
-    def test_pick_exact_and_history(self):
+    def test_major_category(self):
         s, d = self.first, self.dock
-        html = HTML.replace("无关课程", "课程KEY进阶")
+        d.category.setCurrentIndex(0)
+        self.assertEqual(s.course.category, "主修课程")
+        self.assertFalse(d.go.isEnabled())
+        self.assertEqual(self.second.course.category, "通识选修课")
+        html = HTML.replace("通识选修课", """主修课程</a></li>
+            <li><a onclick="events.push('wrong')">通识选修课""")
+        self.check_pick_and_run(html)
+        self.assertFalse(s.course.active)
+
+    def test_pick_exact_and_history(self):
+        self.check_pick_and_run(HTML)
+        s = self.first
+        for i in range(205):
+            s.course.note(f"记录{i}")
+        store = s.course.store
+        self.assertTrue(any(x.endswith("记录0") for x in store.course_history(s.account_id)))
+        self.assertFalse(store.course_history(self.second.account_id))
+
+    def check_pick_and_run(self, html):
+        s, d = self.first, self.dock
+        html = html.replace("无关课程", "课程KEY进阶")
         loaded = []
         s.view.loadFinished.connect(loaded.append)
         s.view.setHtml(html + "<script>document.querySelector('a').click();queryList()</script>", course_url(s.base_url))
@@ -102,11 +122,7 @@ class CourseIntegration(unittest.TestCase):
         self.wait(lambda: bool(events))
         self.assertNotIn(0, json.loads(events[0]))
         self.assertIn(3, json.loads(events[0]))
-        for i in range(205):
-            s.course.note(f"记录{i}")
-        store = s.course.store
-        self.assertTrue(any(x.endswith("记录0") for x in store.course_history(s.account_id)))
-        self.assertFalse(store.course_history(self.second.account_id))
+        self.assertNotIn("wrong", json.loads(events[0]))
 
     def test_concurrent(self):
         w, d = self.window, self.dock

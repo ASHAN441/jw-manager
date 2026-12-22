@@ -1,9 +1,12 @@
 """主窗口共用一个可停靠面板，配置和任务由当前账号持有。"""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QInputDialog, QCheckBox, QComboBox, QDockWidget, QHBoxLayout, QLabel, QLineEdit,
+    QTabBar, QDialog, QInputDialog, QCheckBox, QComboBox, QDockWidget, QHBoxLayout, QLabel, QLineEdit,
     QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
+
+
+from ..course import CATEGORIES
 
 
 class CourseDock(QDockWidget):
@@ -59,7 +62,17 @@ class CourseDock(QDockWidget):
         self.pick.clicked.connect(self.pick_course)
         row.addWidget(self.exact)
         row.addWidget(self.pick)
-        box.addWidget(QLabel("通识选修课 · 默认按关键词匹配"))
+        self.category = QTabBar()
+        self.category.setExpanding(True)
+        self.category.setStyleSheet("""
+            QTabBar::tab {background:#edf2fa;color:#43526b;padding:8px;border-radius:5px}
+            QTabBar::tab:selected {background:#2563eb;color:white;font-weight:600}
+        """)
+        for label in CATEGORIES:
+            self.category.addTab(label)
+        self.category.setCurrentIndex(1)
+        self.category.currentChanged.connect(self.change_category)
+        box.addWidget(self.category)
         box.addLayout(row)
         self.key = QLineEdit()
         self.key.setMaxLength(1024)
@@ -134,12 +147,20 @@ class CourseDock(QDockWidget):
             self.task = task
             if task:
                 task.changed.connect(self.refresh)
+            self.category.setCurrentIndex(CATEGORIES.index(task.category) if task else 1)
             self.exact.setChecked(bool(task and task.exact))
             self.key.setText(task.keyword if task else "网课")
             self.delay.setCurrentIndex(self.delay.findData(task.interval if task else 10))
             self.goal.setCurrentIndex(task.goal - 1 if task else 0)
             self.auto.setChecked(task.auto if task else True)
         self.refresh()
+
+    def change_category(self, index):
+        t = self.task
+        if t and not t.active and t.category != CATEGORIES[index]:
+            t.category = CATEGORIES[index]
+            self.key.clear()
+            self.edit()
 
     def edit(self):
         if self.task and not self.task.active:
@@ -167,11 +188,11 @@ class CourseDock(QDockWidget):
         if t and active:
             status += f" · 本次已选 {t.completed}/{t.goal} 门"
         self.summary.setText(status + "\n" + msg[:75])
-        for widget in (self.key, self.delay, self.exact, self.pick, self.auto):
+        for widget in (self.category, self.key, self.delay, self.exact, self.pick, self.auto):
             widget.setEnabled(ready)
         self.history.setEnabled(bool(t))
         self.goal.setEnabled(ready and not self.exact.isChecked())
-        self.key.setPlaceholderText("输入完整课程名称" if self.exact.isChecked() else "例如：网课")
+        self.key.setPlaceholderText("输入完整课程名称" if self.exact.isChecked() else "输入课程名称关键词")
         self.go.setEnabled(bool((active and not t.loading) or (ready and t.keyword)))
         self.go.setText(("继续" if t.status == "已暂停" else "暂停") if active else "开始选课")
         self.stop.setEnabled(active)
@@ -195,15 +216,17 @@ class CourseDock(QDockWidget):
         if not t:
             return
 
+        category = t.category
+
         def choose(raw):
-            if t is not self.task or t.session.is_busy:
+            if t is not self.task or category != t.category or t.session.is_busy:
                 return
             names = sorted(set((raw or "").splitlines()))
             if not names:
-                QMessageBox.information(self, "读取课程", "请先在自主选课页切换到通识选修课并查询，或直接勾选指定完整课名并输入。")
+                QMessageBox.information(self, "读取课程", f"请先在自主选课页切换到「{category}」并查询，或直接勾选指定完整课名并输入。")
                 return
-            name, ok = QInputDialog.getItem(self, "指定通识选修课", "当前页面已加载的课程（同名教学班均可）", names, 0, False)
-            if ok and t is self.task and not t.session.is_busy:
+            name, ok = QInputDialog.getItem(self, f"指定{category}", "当前页面已加载的课程（同名教学班均可）", names, 0, False)
+            if ok and category == t.category and t is self.task and not t.session.is_busy:
                 self.exact.setChecked(True)
                 self.key.setText(name)
                 self.edit()
@@ -211,13 +234,13 @@ class CourseDock(QDockWidget):
         t.session.page.runJavaScript(r"""
             (() => {
               const active = [...document.querySelectorAll('#nav_tab .active a')]
-                .some(a => /^通识选修课?$/.test(a.innerText.replace(/\s+/g,'')));
+                .some(a => /CATEGORY/.test(a.innerText.replace(/\s+/g,'')));
               if (!active) return '';
               return [...document.querySelectorAll('.kc_head h3 [id^="kcmc_"] a')]
                 .filter(a => a.getClientRects().length)
                 .map(a => a.innerText.trim().replace(/\s+/g,' ')).filter(Boolean).join('\n');
             })()
-        """, t.world, choose)
+        """.replace("CATEGORY", "^主修课程$" if category == "主修课程" else "^通识选修课?$"), t.world, choose)
 
     def halt(self):
         if self.task:
@@ -238,7 +261,7 @@ class CourseDock(QDockWidget):
         mode = "自动确认选课弹窗" if t.auto else "弹窗由你确认，网页也可能直接提交"
         answer = QMessageBox.question(
             self, "启动选课助手？",
-            f"账号　{account.nickname}（{identity}）\n通识选修课{'全名匹配' if t.exact else '名称包含'}「{t.keyword}」\n"
+            f"账号　{account.nickname}（{identity}）\n{t.category} · {'全名匹配' if t.exact else '名称包含'}「{t.keyword}」\n"
             f"每轮间隔 {t.interval} 秒，{mode}。\n\n"
             f"将打开自主选课并真实点击选课，本次新增 {t.goal} 门后停止。切换账号后仍会运行。继续吗？",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,

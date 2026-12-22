@@ -13,6 +13,9 @@ from PySide6.QtWebEngineCore import QWebEngineScript
 from .web import SYSTEM_URLS, course_url
 
 
+CATEGORIES = ("主修课程", "通识选修课")
+
+
 class CourseTask(QObject):
     changed = Signal()
     world = QWebEngineScript.ScriptWorldId.ApplicationWorld.value
@@ -20,6 +23,7 @@ class CourseTask(QObject):
     def __init__(self, session):
         super().__init__(session)
         self.session = session
+        self.category = CATEGORIES[1]
         self.keyword = "网课"
         self.interval = 10
         self.auto = True
@@ -65,7 +69,7 @@ class CourseTask(QObject):
     def start(self):
         s = self.session
         self.keyword = self.keyword.strip()
-        if (not s.logged_in or s.is_busy or s.state != "online" or not self.keyword
+        if (self.category not in CATEGORIES or not s.logged_in or s.is_busy or s.state != "online" or not self.keyword
                 or (self.exact and self.goal != 1) or self.goal not in (1, 2) or self.interval not in (10, 20, 30)):
             return False
         self.url = course_url(s.base_url)
@@ -78,14 +82,14 @@ class CourseTask(QObject):
             self.note(f"读取选课脚本失败：{exc}")
             return False
         self.completed = 0
-        config = dict(exact=self.exact, goal=self.goal, keyword=self.keyword, interval=self.interval, auto=self.auto, url=self.url)
+        config = dict(category=self.category, exact=self.exact, goal=self.goal, keyword=self.keyword, interval=self.interval, auto=self.auto, url=self.url)
         self.setup = source + "\n(" + json.dumps(config) + ")"
         self.epoch += 1
         self.loading = True
         self.status = "加载中"
         s.task = "选课"
         s._emit_state("course", "打开自主选课")
-        self.note("打开自主选课 · " + ("指定课程：" if self.exact else "关键词：") + self.keyword)
+        self.note(f"打开自主选课 · {self.category} · " + ("指定课程：" if self.exact else "关键词：") + self.keyword)
         self.watch.start(45000)
         s.view.load(QUrl(self.url))
         return True
