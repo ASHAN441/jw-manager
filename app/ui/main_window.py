@@ -590,12 +590,12 @@ class AccountRow(QWidget):
         self._avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self._name = QLabel(nickname)
-        self._name.setStyleSheet("font-size:12px;font-weight:600;color:#1f2329;")
+        self._name.setStyleSheet("font-size:13px;font-weight:600;color:#1f2329;")
         self._name.setSizePolicy(
             QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
         )
         self._user = QLabel(username)
-        self._user.setStyleSheet("font-size:10px;color:#6b7280;")
+        self._user.setStyleSheet("font-size:12px;color:#475569;")
         self._user.setSizePolicy(
             QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
         )

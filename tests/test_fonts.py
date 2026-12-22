@@ -17,8 +17,8 @@ from app import fonts  # noqa: E402
 from app.main import STYLESHEET  # noqa: E402
 
 _ASSETS = Path(__file__).resolve().parent.parent / "assets"
-# 得意黑的中文族名与英文族名指向同一款字体，Qt 在不同平台上报出的名字可能不同。
-_SAME_FACE = (fonts.UI_FONT_FAMILY, "Smiley Sans")
+# 微软雅黑的中文族名与英文族名指向同一款字体，Qt 在不同平台上报出的名字可能不同。
+_SAME_FACE = (fonts.UI_FONT_FAMILY, "微软雅黑")
 
 
 class FontsTest(unittest.TestCase):
@@ -29,15 +29,15 @@ class FontsTest(unittest.TestCase):
         cls._app.setStyleSheet(STYLESHEET)
 
     def test_font_file_bundled(self) -> None:
-        """得意黑随包分发，打包后无需用户自行安装。"""
-        path = _ASSETS / "SmileySans-Oblique.ttf"
+        """微软雅黑随包分发，打包后无需用户自行安装。"""
+        path = _ASSETS / "msyh.ttc"
         self.assertTrue(path.exists())
         self.assertGreater(path.stat().st_size, 500_000)
 
     def test_family_priority(self) -> None:
-        """首选得意黑，其后为同款英文族名与内置雅黑、黑体回退。"""
-        self.assertEqual(fonts.UI_FONT_FAMILIES[0], "得意黑")
-        self.assertIn("Microsoft YaHei", fonts.UI_FONT_FAMILIES)
+        """首选微软雅黑，其后为同款英文族名与内置雅黑、黑体回退。"""
+        self.assertEqual(fonts.UI_FONT_FAMILIES[0], "Microsoft YaHei")
+        self.assertEqual(fonts.UI_FONT_FILES, ("msyh.ttc", "msyhbd.ttc"))
         self.assertEqual(fonts.UI_FONT_FALLBACKS[-1], "SimHei")
         self.assertEqual(len(set(fonts.UI_FONT_FAMILIES)), len(fonts.UI_FONT_FAMILIES))
         self.assertIn("msyh.ttc", fonts.UI_FONT_FILES)
@@ -47,7 +47,7 @@ class FontsTest(unittest.TestCase):
         self.assertEqual(STYLESHEET.count("font-family"), 1)
         self.assertTrue(STYLESHEET.lstrip().startswith("* {"))
         self.assertIn(
-            'font-family: "得意黑", "Smiley Sans", "Microsoft YaHei", "SimHei"',
+            'font-family: "Microsoft YaHei", "微软雅黑", "SimHei"',
             STYLESHEET,
         )
         self.assertNotIn('font-family: "Microsoft YaHei"; color', STYLESHEET)
@@ -59,6 +59,7 @@ class FontsTest(unittest.TestCase):
             try:
                 self.assertEqual(widget.font().families(), list(fonts.UI_FONT_FAMILIES))
                 self.assertIn(QFontInfo(widget.font()).family(), _SAME_FACE)
+                self.assertFalse(QFontInfo(widget.font()).italic())
             finally:
                 widget.close()
 

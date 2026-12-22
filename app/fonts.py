@@ -10,14 +10,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Iterable, Sequence
 
-# 首选字体「得意黑」（Smiley Sans，随包内置）。
-UI_FONT_FAMILY = "得意黑"
-# 回退顺序：同款字体的英文族名 → 系统/内置雅黑 → 黑体，保证缺字时不出现方块或乱码。
-UI_FONT_FALLBACKS: tuple[str, ...] = ("Smiley Sans", "Microsoft YaHei", "SimHei")
+# 使用直立的微软雅黑，兼容系统返回的中英文族名。
+UI_FONT_FAMILY = "Microsoft YaHei"
+UI_FONT_FALLBACKS: tuple[str, ...] = ("微软雅黑", "SimHei")
 UI_FONT_FAMILIES: tuple[str, ...] = (UI_FONT_FAMILY, *UI_FONT_FALLBACKS)
-# 随应用分发的字体文件；得意黑缺失时仍可用内置雅黑回退。
-UI_FONT_FILES: tuple[str, ...] = ("SmileySans-Oblique.ttf", "msyh.ttc", "msyhbd.ttc")
-# 与改动前的应用默认字号保持一致。
+UI_FONT_FILES: tuple[str, ...] = ("msyh.ttc", "msyhbd.ttc")
 UI_FONT_POINT_SIZE = 10
 
 
