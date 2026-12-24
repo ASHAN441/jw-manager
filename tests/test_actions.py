@@ -38,6 +38,7 @@ class _SessionStub:
         self.is_busy = busy
         self.task = "评教" if busy else None
         self.logged_in = True
+        self.state = "online"
         self.view = QWidget()
 
     def status_text(self) -> str:

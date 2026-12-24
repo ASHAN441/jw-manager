@@ -240,6 +240,24 @@ class MainWindowSelectionTest(unittest.TestCase):
         self._app.processEvents()
         self.tree = self.window._account_list
 
+    def test_switch_keeps_rows_and_highlight(self) -> None:
+        rows = self.window._rows.copy()
+        for aid in (self.second, self.first):
+            self.window._activate_account(aid, create=False)
+            self.assertEqual(rows, self.window._rows)
+            self.assertEqual([key for key, row in rows.items() if row._active], [aid])
+            self.assertEqual(self.store.get_active_account_id(), aid)
+
+    def test_hover_keeps_text_stationary(self) -> None:
+        row = self.window._rows[self.first]
+        row.set_hovered(False)
+        self._app.processEvents()
+        x = row._user.x()
+        row.set_hovered(True)
+        self._app.processEvents()
+        self.assertEqual(row._user.x(), x)
+        self.assertTrue(row._sel_box.sizePolicy().retainSizeWhenHidden())
+
     def test_move_selected_to_group_updates_store(self) -> None:
         self.tree.set_selection([self.first, self.third], emit=True)
         self.window._move_selected_to(None)

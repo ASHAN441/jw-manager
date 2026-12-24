@@ -583,6 +583,9 @@ class AccountRow(QWidget):
         self._avatar_text = account_initial(nickname)
 
         self._sel_box = _SelectionBox()
+        policy = self._sel_box.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self._sel_box.setSizePolicy(policy)
         self._sel_box.setVisible(False)
 
         self._avatar = QLabel(self._avatar_text)
@@ -623,6 +626,8 @@ class AccountRow(QWidget):
         self.set_status("未登录", "offline")
 
     def set_selected(self, selected: bool) -> None:
+        if self._selected == selected:
+            return
         self._selected = selected
         self._sel_box.set_checked(selected)
         self._refresh_box()
@@ -1806,7 +1811,8 @@ class MainWindow(QMainWindow):
         session.course.attach_store(self._store)
         self._sessions[account_id] = session
         self._stack.addWidget(session.view)
-        self._refresh_accounts()
+        self._update_row(account_id)
+        self._refresh_session_count()
         self._refresh_taskbar()
         return session
 
@@ -1823,21 +1829,27 @@ class MainWindow(QMainWindow):
             session.load_login_page(
                 self._url_combo.currentText().strip() or DEFAULT_LOGIN_URL
             )
+        previous = self._active_account_id
         self._active_account_id = account_id
-        self._store.set_active_account_id(account_id)
+        if previous != account_id:
+            self._store.set_active_account_id(account_id)
+            if previous in self._rows:
+                self._rows[previous].set_active(False)
+            if account_id in self._rows:
+                self._rows[account_id].set_active(True)
         if session is not None:
             self._stack.setCurrentWidget(session.view)
         else:
             self._stack.setCurrentWidget(self._welcome)
-        self._refresh_accounts()
         self._refresh_header()
         self._refresh_page_url()
-        self._refresh_taskbar()
         self._select_active_item()
 
     def _on_account_activated(self, account_id: int) -> None:
-        # 延后一拍再切换账号：切换会重建整棵树，若在鼠标事件里同步重建，
-        # Qt 处理完鼠标事件后还会用到已被删除的 item，直接崩。
+        # 先完成鼠标事件，再切换网页。重复点击已显示的会话无需重新加载。
+        session = self._sessions.get(account_id)
+        if account_id == self._active_account_id and session is not None and self._stack.currentWidget() is session.view:
+            return
         QTimer.singleShot(0, lambda: self._activate_account(account_id, create=True))
 
     def _select_active_item(self) -> None:
@@ -1884,6 +1896,7 @@ class MainWindow(QMainWindow):
             self._account_list.blockSignals(False)
         self._account_list.set_selection(kept_selection)
         self._refresh_account_actions()
+        self._rebuild_move_menu()
         self._apply_hint(locked=bool(query))
         self._account_list.set_drag_enabled(not query)
         self._account_list.verticalScrollBar().setValue(scroll)
@@ -2083,7 +2096,10 @@ class MainWindow(QMainWindow):
             self._login_all_button.setEnabled(False)
         elif chosen:
             self._login_all_button.setText(f"登录选中（{chosen}）")
-            self._login_all_button.setEnabled(bool(self._offline_account_ids()))
+            self._login_all_button.setEnabled(any(
+                aid not in self._sessions or self._sessions[aid].state == STATE_OFFLINE
+                for aid in self._account_list._selected
+            ))
         else:
             offline = self._offline_account_ids()
             self._login_all_button.setText("全部登录" if offline else "全部已登录")
@@ -2103,7 +2119,6 @@ class MainWindow(QMainWindow):
         )
         self._clear_selection_button.setEnabled(count > 0)
         self._move_group_button.setEnabled(count > 0)
-        self._rebuild_move_menu()
         self._refresh_batch_labels()
 
     def _clear_selection(self) -> None:
