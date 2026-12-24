@@ -13,11 +13,15 @@ from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineScript
 from .web import SYSTEM_URLS, course_url
 
 
-def smart_seconds(elapsed):
-    for end, seconds in ((10, 1), (30, 2), (120, 3), (300, 5)):
+DEFAULT_BOUNDS = (10, 30, 120, 300)
+DEFAULT_DELAYS = (1, 2, 3, 5, 10)
+
+
+def smart_seconds(elapsed, bounds=DEFAULT_BOUNDS, delays=DEFAULT_DELAYS):
+    for end, seconds in zip(bounds, delays):
         if elapsed < end:
             return seconds
-    return 10
+    return delays[-1]
 
 
 class SwapPage(QWebEnginePage):
@@ -54,7 +58,9 @@ class SwapJob(QObject):
         self.round = self.count = self.serial = 0
         self.started = self.dropped = self.first = self.completed = self.finished = None
         self.submitted = self.selected = False
-        self.fixed_seconds = 5
+        self.fixed_seconds = 3
+        self.bounds, self.delays = DEFAULT_BOUNDS, DEFAULT_DELAYS
+        self.reference_seconds = 2000
         self.max_minutes = None
         self.errors = 0
         self.next_query = self.deadline = None
@@ -65,7 +71,8 @@ class SwapJob(QObject):
         self.watch.timeout.connect(lambda: self.problem("等待超时，请核对登录、选课时段和已选列表", True))
 
     def strategy(self):
-        mode = f"固定 {self.fixed_seconds} 秒" if self.fixed_seconds else "智能变速（1、2、3、5、10 秒）"
+        mode = (f"固定 {self.fixed_seconds:g} 秒" if self.fixed_seconds else
+                f"智能变速 · 分界 {self.bounds} 秒 · 间隔 {self.delays} 秒")
         limit = f"最长等待 {self.max_minutes} 分钟" if self.max_minutes else "持续等待"
         return mode + " · " + limit
 
@@ -181,7 +188,7 @@ class SwapJob(QObject):
             return
         self.phase = "重新加载" if reload else "等待余量"
         now = monotonic()
-        delay = self.fixed_seconds or smart_seconds(now-self.dropped)
+        delay = self.fixed_seconds or smart_seconds(now-self.dropped, self.bounds, self.delays)
         if self.errors:
             delay = max(delay, min(300, 30 * 2**(self.errors-1)))
         self.next_query = now + delay
@@ -190,7 +197,7 @@ class SwapJob(QObject):
             self.note("剩余等待时间不足一个查询间隔，到期自动停止")
         else:
             reason = "异常降频" if self.errors else "暂无余量"
-            self.note(f"{reason}，{delay} 秒后重新查询")
+            self.note(f"{reason}，{delay:g} 秒后重新查询")
         self.timer.start(max(1, round(1000*(self.next_query-now))))
 
     def selection(self, data):
@@ -329,6 +336,8 @@ class SwapJob(QObject):
         if self.active and self.next_query is not None:
             title = "距停止" if self.next_query == self.deadline else "下次查询"
             parts.append(f"{title} {max(0,self.next_query-now):.1f} 秒")
+        if self.dropped is not None:
+            parts.append(f"退选后 {now-self.dropped:.1f} 秒 / 参考 {self.reference_seconds:g} 秒")
         if self.first:
             parts.append(f"首次余量 +{self.first-self.started:.2f} 秒")
         if self.dropped and self.completed and self.completed > self.dropped:

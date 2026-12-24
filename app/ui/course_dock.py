@@ -1,7 +1,9 @@
 """主窗口共用一个可停靠面板，配置和任务由当前账号持有。"""
-from PySide6.QtCore import Qt
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QTimer, QSignalBlocker
 from PySide6.QtWidgets import (
-    QTabBar, QDialog, QInputDialog, QCheckBox, QComboBox, QDockWidget, QHBoxLayout, QLabel, QLineEdit,
+    QTabBar, QDialog, QInputDialog, QCheckBox, QDoubleSpinBox, QSpinBox, QFileDialog, QDockWidget, QHBoxLayout, QLabel, QLineEdit,
     QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -15,12 +17,12 @@ class CourseDock(QDockWidget):
         self.manager = window
         self.task = None
         self.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea)
-        self.setMinimumWidth(294)
+        self.setMinimumWidth(310)
         self.setStyleSheet("""
             QDockWidget {background:white; font-weight:600}
-            QDockWidget::title {background:#eaf1ff;padding:10px;color:#174cae}
+            QDockWidget::title {background:#e5f6f2;padding:10px;color:#087c70}
             QWidget#courseBody {background:white}
-            QLabel#summary {background:#edf4ff;color:#174cae;padding:12px;border-radius:8px}
+            QLabel#summary {background:#edf8f6;color:#087c70;padding:12px;border-radius:8px}
             QPlainTextEdit {background:#f6f9fd;border:1px solid #e2e8f0;border-radius:6px;
                             padding:5px;font-size:12px}
         """)
@@ -29,7 +31,7 @@ class CourseDock(QDockWidget):
         self.setWidget(body)
         layout = QVBoxLayout(body)
         layout.setContentsMargins(14, 12, 14, 12)
-        layout.setSpacing(9)
+        layout.setSpacing(6)
         top = QHBoxLayout()
         self.owner = QLabel()
         self.owner.setTextFormat(Qt.TextFormat.PlainText)
@@ -49,7 +51,7 @@ class CourseDock(QDockWidget):
         layout.addWidget(self.content)
         box = QVBoxLayout(self.content)
         box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(8)
+        box.setSpacing(6)
         self.summary = QLabel()
         self.summary.setObjectName("summary")
         self.summary.setWordWrap(True)
@@ -66,7 +68,7 @@ class CourseDock(QDockWidget):
         self.category.setExpanding(True)
         self.category.setStyleSheet("""
             QTabBar::tab {background:#edf2fa;color:#43526b;padding:8px;border-radius:5px}
-            QTabBar::tab:selected {background:#2563eb;color:white;font-weight:600}
+            QTabBar::tab:selected {background:#087c70;color:white;font-weight:600}
         """)
         for label in CATEGORIES:
             self.category.addTab(label)
@@ -80,20 +82,32 @@ class CourseDock(QDockWidget):
         box.addWidget(self.key)
         target_row = QHBoxLayout()
         target_row.addWidget(QLabel("本次新增课程"), 1)
-        self.goal = QComboBox()
-        self.goal.addItems(["1 门", "2 门"])
-        self.goal.activated.connect(self.edit)
+        self.goal = QSpinBox()
+        self.goal.setRange(1, 2_147_483_647)
+        self.goal.setSuffix(" 门")
+        self.goal.setAccessibleName("本次新增门数")
+        self.goal.setToolTip("手动填写正整数。指定完整课名时只选一门。")
+        self.goal.valueChanged.connect(self.edit)
         target_row.addWidget(self.goal)
         box.addLayout(target_row)
-        box.addWidget(QLabel("每轮检查间隔"))
-        self.delay = QComboBox()
-        for seconds in (10, 20, 30):
-            self.delay.addItem(f"{seconds} 秒", seconds)
-        box.addWidget(self.delay)
+        interval_row = QHBoxLayout()
+        interval_row.addWidget(QLabel("每轮重查间隔"), 1)
+        self.delay = QDoubleSpinBox()
+        self.delay.setDecimals(3)
+        self.delay.setToolTip("每轮完成后等待的秒数，可直接输入，最小 1 秒")
+        self.delay.setRange(1, 2_147_483)
+        self.delay.setValue(10)
+        self.delay.setAccessibleName("每轮重查间隔")
+        self.delay.setSuffix(" 秒")
+        for field in (self.goal, self.delay):
+            field.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+        interval_row.addWidget(self.delay)
+        box.addLayout(interval_row)
         self.auto = QCheckBox("自动确认选课弹窗")
+        self.auto.setChecked(True)
         box.addWidget(self.auto)
         buttons = QHBoxLayout()
-        self.go = QPushButton("开始选课")
+        self.go = QPushButton("开始循环选课")
         self.go.setObjectName("primary")
         self.stop = QPushButton("停止")
         self.stop.setObjectName("danger")
@@ -116,11 +130,32 @@ class CourseDock(QDockWidget):
         box.addWidget(self.log, 1)
         self.key.textEdited.connect(self.edit)
         self.auto.clicked.connect(self.edit)
-        self.delay.activated.connect(self.edit)
+        self.delay.valueChanged.connect(self.edit)
         self.go.clicked.connect(self.action)
         self.stop.clicked.connect(self.halt)
         self.topLevelChanged.connect(self.dock_changed)
+        self._last_log = ""
+        self.countdown = QLabel()
+        self.countdown.setStyleSheet("color:#087c70;font-weight:600")
+        box.insertWidget(1, self.countdown)
+        self.clock = QTimer(self, interval=250)
+        self.clock.timeout.connect(self.update_clock)
+        self.visibilityChanged.connect(self._show_clock)
         self.bind(None)
+
+    def _show_clock(self, visible):
+        if visible:
+            self.update_clock()
+            self.clock.start()
+        else:
+            self.clock.stop()
+
+    def update_clock(self):
+        t = self.task
+        waiting = t and t.active and t.status == "等待重查" and t.timer.isActive()
+        self.countdown.setVisible(bool(waiting))
+        if waiting:
+            self.countdown.setText(f"下轮查询还需 {t.timer.remainingTime()/1000:.1f} 秒")
 
     def collapse(self):
         if self.content.isHidden():
@@ -150,8 +185,9 @@ class CourseDock(QDockWidget):
             self.category.setCurrentIndex(CATEGORIES.index(task.category) if task else 1)
             self.exact.setChecked(bool(task and task.exact))
             self.key.setText(task.keyword if task else "网课")
-            self.delay.setCurrentIndex(self.delay.findData(task.interval if task else 10))
-            self.goal.setCurrentIndex(task.goal - 1 if task else 0)
+            with QSignalBlocker(self.delay), QSignalBlocker(self.goal):
+                self.delay.setValue(task.interval if task else 10)
+                self.goal.setValue(task.goal if task else 1)
             self.auto.setChecked(task.auto if task else True)
         self.refresh()
 
@@ -166,10 +202,11 @@ class CourseDock(QDockWidget):
         if self.task and not self.task.active:
             self.task.exact = self.exact.isChecked()
             if self.task.exact:
-                self.goal.setCurrentIndex(0)
+                with QSignalBlocker(self.goal):
+                    self.goal.setValue(1)
             self.task.keyword = self.key.text().strip()
-            self.task.interval = self.delay.currentData()
-            self.task.goal = self.goal.currentIndex() + 1
+            self.task.interval = self.delay.value()
+            self.task.goal = self.goal.value()
             self.task.auto = self.auto.isChecked()
             self.refresh()
 
@@ -186,7 +223,7 @@ class CourseDock(QDockWidget):
             msg = "当前账号正在执行其他任务" if not (ready or active) else (
                 t.logs[0].split(" ", 2)[-1] if t.logs else "按页面顺序检查，跳过满班")
         if t and active:
-            status += f" · 本次已选 {t.completed}/{t.goal} 门"
+            status += f" · 第 {t.round} 轮 · 已选 {t.completed}/{t.goal} 门"
         self.summary.setText(status + "\n" + msg[:75])
         for widget in (self.category, self.key, self.delay, self.exact, self.pick, self.auto):
             widget.setEnabled(ready)
@@ -194,9 +231,13 @@ class CourseDock(QDockWidget):
         self.goal.setEnabled(ready and not self.exact.isChecked())
         self.key.setPlaceholderText("输入完整课程名称" if self.exact.isChecked() else "输入课程名称关键词")
         self.go.setEnabled(bool((active and not t.loading) or (ready and t.keyword)))
-        self.go.setText(("继续" if t.status == "已暂停" else "暂停") if active else "开始选课")
+        self.go.setText(("继续" if t.status == "已暂停" else "暂停") if active else "开始循环选课")
         self.stop.setEnabled(active)
-        self.log.setPlainText("\n".join(t.logs) if t else "")
+        self.update_clock()
+        text = "\n".join(t.logs) if t else ""
+        if text != self._last_log:
+            self._last_log = text
+            self.log.setPlainText(text)
 
     def show_history(self):
         t = self.task
@@ -208,7 +249,19 @@ class CourseDock(QDockWidget):
         view = QPlainTextEdit()
         view.setReadOnly(True)
         view.setPlainText("\n".join(t.store.course_history(t.session.account_id)))
-        QVBoxLayout(dialog).addWidget(view)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(view)
+        export = QPushButton("导出全部记录")
+        layout.addWidget(export)
+
+        def save():
+            path, _ = QFileDialog.getSaveFileName(dialog, "导出选课记录", "选课记录.txt", "文本 (*.txt)")
+            if path:
+                try:
+                    Path(path).write_text(view.toPlainText(), encoding="utf-8-sig")
+                except OSError as exc:
+                    QMessageBox.warning(dialog, "导出失败", str(exc))
+        export.clicked.connect(save)
         dialog.exec()
 
     def pick_course(self):
@@ -256,6 +309,7 @@ class CourseDock(QDockWidget):
             else:
                 t.pause()
             return
+        self.edit()
         account = t.session
         identity = account.username
         mode = "自动确认选课弹窗" if t.auto else "弹窗由你确认，网页也可能直接提交"

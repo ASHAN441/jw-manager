@@ -177,17 +177,62 @@ class SwapTests(unittest.TestCase):
         self.assertTrue(all(p.job.phase=="换课完成" for p in groups[1:]))
         self.assertFalse(any(s.is_busy for s in self.sessions))
 
-    def test_default_five_seconds(self):
+    def test_default_three_seconds(self):
         panel = self.pair()
         self.wait(lambda: panel.start.isEnabled())
         self.assertEqual(panel.mode.currentText(), "固定间隔查询")
         self.assertTrue(panel.seconds.isEnabled())
-        self.assertEqual(panel.seconds.value(), 5)
+        self.assertEqual(panel.seconds.value(), 3)
         panel.job.begin()
         self.wait(lambda: panel.job.phase == "等待余量")
         self.assertEqual(panel.job.count, 2)
-        self.assertEqual(panel.job.timer.interval(), 5000)
-        self.assertIn("5 秒后重新查询", panel.log.toPlainText())
+        self.assertEqual(panel.job.timer.interval(), 3000)
+        self.assertIn("3 秒后重新查询", panel.log.toPlainText())
+        panel.stop.click()
+
+    def test_prefill_never_substitutes_an_unavailable_account(self):
+        d = self.dialog
+        ids = [s.account_id for s in self.sessions]
+        d.prefill([ids[2], ids[1]])
+        self.assertEqual((d.a.currentData(), d.b.currentData()), (ids[2], ids[1]))
+        d.b.setCurrentIndex(d.a.currentIndex())
+        self.assertFalse(d.add.isEnabled())
+        d.lookup.setText("user3")
+        self.assertTrue(d.add.isEnabled())
+        self.assertEqual(d.b.currentData(), ids[3])
+        d.lookup.setText("不存在")
+        self.assertFalse(d.add.isEnabled())
+        d.lookup.clear()
+        d.prefill([ids[2], 999])
+        self.assertFalse(d.add.isEnabled())
+        self.assertIsNone(d.b.currentData())
+        self.assertEqual(d.panels(), [])
+
+    def test_manual_strategy(self):
+        panel = self.pair()
+        self.wait(lambda: panel.start.isEnabled())
+        panel.course_filter.setText("不存在")
+        self.assertFalse(panel.start.isEnabled())
+        panel.course_filter.clear()
+        self.assertTrue(panel.start.isEnabled())
+        panel.seconds.setValue(1.725)
+        panel.reference.setValue(2100)
+        panel.forever.setChecked(False)
+        panel.minutes.setValue(35.25)
+        j = panel.job
+        self.assertEqual((j.fixed_seconds, j.reference_seconds, j.max_minutes), (1.725, 2100, 35.25))
+        panel.mode.setCurrentIndex(0)
+        panel.bounds.setText("5，3")
+        self.assertFalse(panel.start.isEnabled())
+        panel.delays.setText("2,4.25,6")
+        panel.bounds.setText("5,15")
+        self.assertTrue(panel.start.isEnabled())
+        self.assertEqual(smart_seconds(5, j.bounds, j.delays), 4.25)
+        panel.mode.setCurrentIndex(1)
+        j.begin()
+        self.wait(lambda: j.phase == "等待余量")
+        self.assertEqual(j.timer.interval(), 1725)
+        self.assertFalse(panel.reference.isEnabled())
         panel.stop.click()
 
     def test_schedule_boundaries(self):

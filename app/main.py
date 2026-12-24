@@ -141,6 +141,27 @@ QProgressBar#taskProgress {
 }
 QProgressBar#taskProgress::chunk { background: #f59e0b; border-radius: 3px; }
 QProgressBar#taskProgress[kind="export"]::chunk { background: #16a34a; }
+QFrame#workTop { background:#152940; }
+QFrame#workTop QLabel { color:#c5d5e6; }
+QFrame#workTop QLabel#brand { color:white; font-size:19px; font-weight:700; }
+QFrame#workTop QPushButton { color:white; background:#243b55; border:1px solid #435870; padding:3px 12px; }
+QFrame#workTop QPushButton:hover { background:#31516f; }
+QWidget#accountPanel, QFrame#workNav { background:white; }
+QLabel#accountTitle { font-size:17px; font-weight:600; }
+QFrame#workNav QPushButton { padding:4px 9px; font-size:14px; font-weight:600;
+    background:white; color:#3f556d; border:none; border-radius:5px; }
+QFrame#workNav QPushButton:checked, QFrame#workNav QPushButton:hover, QPushButton#batchLogin { background:#e8f7f4; color:#087c70; }
+QFrame#workNav QPushButton:disabled { color:#97a4b1; }
+QFrame#sessionHeader QPushButton, QWidget#accountPanel QPushButton,
+QDockWidget QPushButton { padding:4px 9px; }
+QPushButton#primary { background:#087c70; padding:6px 10px; }
+QPushButton#primary:hover { background:#06685f; }
+QPushButton#primary:disabled { background:#c8dfdb; color:#526966; }
+QDoubleSpinBox, QSpinBox { background:white; border:1px solid #ccd8df; border-radius:6px; padding:6px 5px; }
+QLineEdit:focus, QDoubleSpinBox:focus, QSpinBox:focus { border:1px solid #087c70; }
+QTabBar::tab { padding:7px 12px; background:#f4f7fa; color:#55677c; }
+QTabBar::tab:selected { background:#e3f5f1; color:#087c70; font-weight:600; }
+QToolTip { color:#152940; background:#ffffff; border:1px solid #c7d1dc; }
 """
 )
 

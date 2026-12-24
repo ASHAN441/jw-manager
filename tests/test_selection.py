@@ -308,6 +308,15 @@ class MainWindowSelectionTest(unittest.TestCase):
             targets = self.window._batch_eval_targets()
             self.assertEqual([s.account_id for s in targets], [self.second])
 
+    def test_pair_shortcut_and_group_filter(self) -> None:
+        self.tree.set_selection([self.first, self.second], emit=True)
+        self.assertFalse(self.window._pair_button.isHidden())
+        self.tree.clear_selection()
+        self.assertTrue(self.window._pair_button.isHidden())
+        self.window._search.setText("22级")
+        self.window._refresh_accounts()
+        self.assertEqual(self.tree.ordered_account_ids(), [self.first, self.second])
+
     def test_batch_labels_show_scope(self) -> None:
         self.assertIn("批量评教", self.window._batch_eval_button.text())
         self.tree.set_selection([self.first, self.second], emit=True)

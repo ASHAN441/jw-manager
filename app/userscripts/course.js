@@ -11,7 +11,7 @@
   const category = config.category ?? '通识选修课';
   const pattern = category === '主修课程' ? /^主修课程$/ : /^通识选修课?$/;
   const tab = () => find('#nav_tab a', document, e => visible(e) && pattern.test(text(e)));
-  const result = (kind, message = '', delay = 350) => JSON.stringify({kind, message, delay, completed: wins.size});
+  const result = (kind, message = '', delay = 350) => JSON.stringify({kind, message, delay, completed: wins.size, round});
   const next = (msg, delay) => result('run', msg, delay);
   const pause = msg => result('pause', msg);
   const stop = msg => result('stop', msg);
@@ -31,7 +31,8 @@
   const retry = msg => {
     phase = 'tab';
     attempts = 0;
-    return next(msg + '，' + config.interval + ' 秒后重查', config.interval * 1000);
+    return JSON.stringify({kind: 'run', retry: true, round, completed: wins.size,
+      message: msg + '，' + config.interval + ' 秒后重查', delay: Math.round(config.interval * 1000)});
   };
   const advance = message => {
     index++;

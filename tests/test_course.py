@@ -179,10 +179,33 @@ class CourseIntegration(unittest.TestCase):
             self.assertFalse(a.timer.isActive() or a.watch.isActive())
             self.assertFalse(self.first.is_busy)
 
+    def test_timetable_isolated_from_selection_page(self):
+        with patch.object(QWebEngineView, "load") as load:
+            self.window._schedule_button.click()
+            view = self.window._schedule.widget()
+            self.assertIsNot(view, self.first.view)
+            self.assertIs(view.page().profile(), self.first.profile)
+            load.assert_called_once()
+            self.window._activate_account(self.second.account_id)
+            self.assertIsNone(self.window._schedule.widget())
+            self.assertTrue(self.window._schedule.isHidden())
+
+    def test_manual_parameters_follow_session(self):
+        d = self.dock
+        d.goal.setValue(4)
+        d.delay.setValue(1.375)
+        self.window._activate_account(self.second.account_id)
+        self.assertEqual((d.goal.value(), d.delay.value()), (1, 10))
+        self.window._activate_account(self.first.account_id)
+        self.assertEqual((d.goal.value(), d.delay.value()), (4, 1.375))
+        d.exact.click()
+        self.assertEqual((self.first.course.goal, d.goal.value()), (1, 1))
+        self.assertFalse(d.goal.isEnabled())
+
     def test_two_different_courses(self):
         t = self.first.course
         d = self.dock
-        d.goal.setCurrentIndex(1)
+        d.goal.setValue(2)
         d.edit()
         self.assertEqual(self.second.course.goal, 1)
         html = HTML.replace("KEY","网课").replace("panel('课程网课',3,'18/20');",
@@ -214,6 +237,7 @@ class CourseIntegration(unittest.TestCase):
     def test_empty_then_more_and_session_close(self):
         s = self.first
         t = s.course
+        self.dock.delay.setValue(1.375)
         html = HTML.replace("KEY","网课").replace("events.push('query');", """
         events.push('query');
         if(events.length===2){
@@ -226,7 +250,8 @@ class CourseIntegration(unittest.TestCase):
         with patch.object(QWebEngineView,"load",lambda v,url:v.setHtml(html,url)):
             self.assertTrue(t.start())
         self.wait(lambda:t.status=="等待重查")
-        self.assertGreater(t.timer.remainingTime(),8500)
+        self.assertEqual(t.timer.interval(), 1375)
+        self.assertGreater(t.round, 0)
         t.timer.start(1)
         self.wait(lambda:not t.active)
         self.assertEqual(t.status,"已选上")

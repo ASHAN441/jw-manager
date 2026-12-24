@@ -29,6 +29,7 @@ class CourseTask(QObject):
         self.auto = True
         self.goal = 1
         self.completed = 0
+        self.round = 0
         self.status = "待启动"
         self.exact = False
         self.store = None
@@ -70,7 +71,9 @@ class CourseTask(QObject):
         s = self.session
         self.keyword = self.keyword.strip()
         if (self.category not in CATEGORIES or not s.logged_in or s.is_busy or s.state != "online" or not self.keyword
-                or (self.exact and self.goal != 1) or self.goal not in (1, 2) or self.interval not in (10, 20, 30)):
+                or (self.exact and self.goal != 1) or type(self.goal) is not int
+                or not 1 <= self.goal <= 2_147_483_647
+                or type(self.interval) not in (int, float) or not 1 <= self.interval <= 2_147_483):
             return False
         self.url = course_url(s.base_url)
         if self.url not in [course_url(url) for _, url in SYSTEM_URLS]:
@@ -82,6 +85,7 @@ class CourseTask(QObject):
             self.note(f"读取选课脚本失败：{exc}")
             return False
         self.completed = 0
+        self.round = 0
         config = dict(category=self.category, exact=self.exact, goal=self.goal, keyword=self.keyword, interval=self.interval, auto=self.auto, url=self.url)
         self.setup = source + "\n(" + json.dumps(config) + ")"
         self.epoch += 1
@@ -139,7 +143,8 @@ class CourseTask(QObject):
         try:
             item = json.loads(raw)
             self.completed = int(item["completed"])
-            kind, msg, delay = item["kind"], item["message"], int(item["delay"])
+            self.round = int(item.get("round", self.round))
+            kind, msg, delay = item["kind"], item["message"], round(item["delay"])
         except (TypeError, ValueError, KeyError):
             self.finish("脚本未返回结果，请检查页面后重新启动")
             return
@@ -148,7 +153,7 @@ class CourseTask(QObject):
         elif kind != "run":
             self.finish(msg, kind == "success")
         else:
-            self.status = "等待重查" if delay >= 10000 else "检查中"
+            self.status = "等待重查" if item.get("retry") else "检查中"
             if msg:
                 self.note(msg)
             self.timer.start(delay)

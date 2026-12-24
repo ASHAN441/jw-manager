@@ -5,7 +5,7 @@ from datetime import datetime
 
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QSpinBox,
+    QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QDoubleSpinBox, QLineEdit,
     QPlainTextEdit, QPushButton, QTabWidget, QVBoxLayout, QWidget,
 )
 
@@ -46,7 +46,11 @@ class PairPanel(QWidget):
         root.addLayout(pair)
         row = QHBoxLayout()
         self.courses = QComboBox()
-        self.courses.setMinimumWidth(280)
+        self.courses.setMinimumWidth(220)
+        self.course_filter = QLineEdit()
+        self.course_filter.setPlaceholderText("输入课程名或课程号筛选")
+        self.course_filter.textChanged.connect(self.filter_courses)
+        root.addWidget(self.course_filter)
         self.check = button("检查目标班", self.inspect)
         self.start = button("开始换课", self.confirm, True)
         self.stop = button("停止本组", self.cancel)
@@ -59,13 +63,14 @@ class PairPanel(QWidget):
         self.mode = QComboBox()
         self.mode.addItems(["智能变速查询", "固定间隔查询"])
         self.mode.setCurrentIndex(1)
-        self.mode.setToolTip("固定模式在每次查询结束后等待指定秒数。智能模式从 A 退选成功起，前 10 秒间隔 1 秒，至 30 秒间隔 2 秒，"
-                             "至 2 分钟间隔 3 秒，至 5 分钟间隔 5 秒，之后间隔 10 秒")
-        self.seconds = QSpinBox()
+        self.mode.setToolTip("间隔从上轮查询结束起算，智能变速从 A 退选成功起计时。")
+        self.seconds = QDoubleSpinBox()
+        self.seconds.setDecimals(3)
         self.seconds.setRange(1, 600)
         self.seconds.setValue(job.fixed_seconds)
         self.seconds.setSuffix(" 秒")
-        self.minutes = QSpinBox()
+        self.minutes = QDoubleSpinBox()
+        self.minutes.setDecimals(3)
         self.minutes.setRange(1, 1440)
         self.minutes.setValue(30)
         self.minutes.setSuffix(" 分钟")
@@ -76,6 +81,30 @@ class PairPanel(QWidget):
             options.addWidget(widget)
         options.addStretch()
         root.addLayout(options)
+        reference = QHBoxLayout()
+        self.reference = QDoubleSpinBox()
+        self.reference.setDecimals(3)
+        self.reference.setRange(1, 2_147_483)
+        self.reference.setValue(job.reference_seconds)
+        self.reference.setSuffix(" 秒")
+        reference.addWidget(label("放量参考窗口"))
+        reference.addWidget(self.reference)
+        reference.addWidget(label("只作时间对照，不会到点停止。"), 1)
+        root.addLayout(reference)
+        self.dynamic = QWidget()
+        stage = QHBoxLayout(self.dynamic)
+        stage.setContentsMargins(0, 0, 0, 0)
+        self.bounds = QLineEdit(",".join(map(str, job.bounds)))
+        self.delays = QLineEdit(",".join(map(str, job.delays)))
+        for title, field in (("分界时间（秒）", self.bounds), ("各段间隔（秒）", self.delays)):
+            stage.addWidget(label(title))
+            stage.addWidget(field, 1)
+            field.textChanged.connect(self.configure)
+        root.addWidget(self.dynamic)
+        self.invalid = ""
+        self.reference.valueChanged.connect(self.configure)
+        for field in (self.seconds, self.minutes, self.reference):
+            field.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
         self.mode.currentIndexChanged.connect(self.configure)
         self.seconds.valueChanged.connect(self.configure)
         self.minutes.valueChanged.connect(self.configure)
@@ -95,7 +124,33 @@ class PairPanel(QWidget):
         if self.job.started is not None or not self.job.active:
             return
         self.job.fixed_seconds = self.seconds.value() if self.mode.currentIndex() else None
+        self.job.reference_seconds = self.reference.value()
+        self.invalid = ""
+        if self.job.fixed_seconds is None:
+            try:
+                bounds, delays = (tuple(float(v) for v in field.text().replace("，", ",").split(","))
+                                  for field in (self.bounds, self.delays))
+                if (len(delays) != len(bounds) + 1
+                        or not all(1 <= v <= 2_147_483 for v in bounds)
+                        or not all(1 <= v <= 600 for v in delays)
+                        or any(a >= b for a, b in zip(bounds, bounds[1:]))):
+                    raise ValueError
+                self.job.bounds, self.job.delays = bounds, delays
+            except ValueError:
+                self.invalid = "分界时间须从小到大，间隔为 1–600 秒，比时间点多一项。请用逗号分隔。"
         self.job.max_minutes = None if self.forever.isChecked() else self.minutes.value()
+        self.render()
+
+    def filter_courses(self, text):
+        key = text.strip().casefold()
+        matches = []
+        for i in range(self.courses.count()):
+            visible = key in self.courses.itemText(i).casefold()
+            self.courses.view().setRowHidden(i, not visible)
+            if visible:
+                matches.append(i)
+        if self.courses.currentIndex() not in matches:
+            self.courses.setCurrentIndex(matches[0] if matches else -1)
         self.render()
 
     def inspect(self):
@@ -110,11 +165,15 @@ class PairPanel(QWidget):
             self.courses.blockSignals(False)
         ready = j.active and j.phase in ("选择课程", "待确认")
         self.courses.setEnabled(ready)
-        self.check.setEnabled(ready)
-        checked = ready and j.phase == "待确认" and j.course == j.courses[self.courses.currentIndex()]
-        self.start.setEnabled(checked)
+        self.course_filter.setEnabled(ready)
+        self.check.setEnabled(ready and self.courses.currentIndex() >= 0)
+        checked = self.check.isEnabled() and j.phase == "待确认" and j.course == j.courses[self.courses.currentIndex()]
+        self.start.setEnabled(checked and not self.invalid)
+        self.dynamic.setVisible(not self.mode.currentIndex())
         editable = j.active and j.started is None
         self.mode.setEnabled(editable)
+        self.dynamic.setEnabled(editable)
+        self.reference.setEnabled(editable)
         self.forever.setEnabled(editable)
         self.seconds.setEnabled(editable and bool(self.mode.currentIndex()))
         self.minutes.setEnabled(editable and not self.forever.isChecked())
@@ -133,10 +192,13 @@ class PairPanel(QWidget):
             message = "任务独立运行中。停止不会撤销提交，请勿手动操作这两个账号的选课页面。"
         else:
             message = "仅支持通识选修课。检查不会退选。切换课程后请重新检查。"
-        self.risk.setText(message)
+        self.risk.setText(self.invalid if editable and self.invalid else message)
         self.clock.setText("运行日志　·　" + j.timing())
-        self.log.setPlainText("\n".join(j.logs))
-        self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
+        lines = "\n".join(j.logs)
+        if lines != getattr(self, "_log_text", ""):
+            self._log_text = lines
+            self.log.setPlainText(lines)
+            self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
 
     def confirm(self):
         j = self.job
@@ -178,10 +240,10 @@ class SwapDialog(QDialog):
             QDialog {background:#f3f6fb}
             QTabWidget::pane,QFrame#newGroup {background:white;border:1px solid #dfe6ef;border-radius:8px}
             QTabBar::tab {padding:9px 14px;background:#edf2fb;color:#4c637d}
-            QTabBar::tab:selected {background:white;color:#215ee4}
+            QTabBar::tab:selected {background:white;color:#087c70}
             QComboBox,QPlainTextEdit,QPushButton {background:white;border:1px solid #d6dfeb;
                 border-radius:6px;padding:7px;color:#1b3049}
-            QPushButton#primary {background:#215ee4;color:white}
+            QPushButton#primary {background:#087c70;color:white}
             QPushButton:disabled,QPushButton#primary:disabled {color:#8595aa;background:#edf1f6}
             QPlainTextEdit {background:#f7f9fc}
         """)
@@ -194,14 +256,21 @@ class SwapDialog(QDialog):
         bar = QFrame(objectName="newGroup")
         row = QHBoxLayout(bar)
         self.a, self.b = QComboBox(), QComboBox()
+        self.lookup = QLineEdit()
+        self.lookup.setPlaceholderText("接收人姓名或学号")
+        self.lookup.setClearButtonEnabled(True)
+        self.lookup.textChanged.connect(self.filter_receiver)
         row.addWidget(label("转出 A"))
         row.addWidget(self.a, 1)
-        row.addWidget(button("⇄", self.flip))
+        row.addWidget(button("对调", self.flip))
         row.addWidget(label("接收 B"))
+        row.addWidget(self.lookup)
         row.addWidget(self.b, 1)
         row.addWidget(button("刷新账号", self.refresh))
         self.add = button("添加一组", self.create, True)
         row.addWidget(self.add)
+        for combo in (self.a, self.b):
+            combo.currentIndexChanged.connect(self.validate_pair)
         root.addWidget(bar)
         self.tabs = QTabWidget()
         self.history = QPlainTextEdit(readOnly=True)
@@ -217,7 +286,16 @@ class SwapDialog(QDialog):
         self.show_history()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.update_times)
-        self.timer.start(500)
+        self.timer.setInterval(500)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.update_times()
+        self.timer.start()
+
+    def hideEvent(self, event):
+        self.timer.stop()
+        super().hideEvent(event)
 
     def panels(self):
         return [self.tabs.widget(i) for i in range(self.tabs.count()-1)]
@@ -232,7 +310,25 @@ class SwapDialog(QDialog):
                 p.clock.setText("运行日志　·　" + j.timing())
         self.heading.setText(f"双账号换课　·　{count} 组进行中")
 
+    def validate_pair(self):
+        a, b = self.a.currentData(), self.b.currentData()
+        self.add.setEnabled(a is not None and b is not None and a != b)
+
+    def filter_receiver(self, text):
+        key = text.strip().casefold()
+        valid = []
+        for i in range(self.b.count()):
+            session = self.manager._sessions.get(self.b.itemData(i))
+            match = bool(session and key in f"{session.nickname} {session.username}".casefold())
+            self.b.view().setRowHidden(i, not match)
+            if match and self.b.itemData(i) != self.a.currentData():
+                valid.append(i)
+        if self.b.currentIndex() not in valid:
+            self.b.setCurrentIndex(valid[0] if valid else -1)
+        self.validate_pair()
+
     def refresh(self):
+        self.lookup.clear()
         sessions = list(self.manager._sessions.values())
         busy = {s.username.strip().casefold() for s in sessions if s.is_busy}
         for w in (self.a, self.b):
@@ -246,15 +342,29 @@ class SwapDialog(QDialog):
                 w.setCurrentIndex(idx)
         if self.a.currentData() == self.b.currentData() and self.b.count()>1:
             self.b.setCurrentIndex((self.a.currentIndex()+1)%self.b.count())
-        self.add.setEnabled(self.a.count()>=2)
+        self.validate_pair()
         self.update_times()
 
+    def prefill(self, ids):
+        # 仅定位账号，不自动创建组或提交。不可用时不回退到无关账号。
+        for combo, account_id in zip((self.a, self.b), ids):
+            combo.setCurrentIndex(combo.findData(account_id))
+        valid = all(w.currentIndex() >= 0 for w in (self.a, self.b))
+        self.validate_pair()
+        self.hint.setText("已按左侧列表顺序填入，请核对 A 转出、B 接收。" if valid else
+                          "选中账号尚未登录或正在执行任务。请先登录或结束任务，再刷新账号。")
+
     def flip(self):
+        if not self.add.isEnabled():
+            return
+        self.lookup.clear()
         i = self.a.currentIndex()
         self.a.setCurrentIndex(self.b.currentIndex())
         self.b.setCurrentIndex(i)
 
     def create(self):
+        if not self.add.isEnabled():
+            return
         a, b = (self.manager._sessions.get(w.currentData()) for w in (self.a, self.b))
         if not a or not b:
             self.refresh()

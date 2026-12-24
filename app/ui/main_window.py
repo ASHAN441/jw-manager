@@ -39,6 +39,8 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QDockWidget,
+    QStyle,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -85,7 +87,8 @@ from ..session import (
     account_initial,
 )
 from ..storage import AccountStore
-from ..web import DEFAULT_LOGIN_URL, SYSTEM_URLS, external_login_url
+from ..web import DEFAULT_LOGIN_URL, SYSTEM_URLS, external_login_url, timetable_url
+from PySide6.QtWebEngineWidgets import QWebEngineView
 
 MAX_SESSIONS = 10
 DRAG_THRESHOLD = 4
@@ -552,7 +555,7 @@ class _SelectionBox(QWidget):
         rect = QRectF(0.5, 0.5, self.width() - 1, self.height() - 1)
         if self._checked:
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor("#2563eb"))
+            painter.setBrush(QColor("#087c70"))
             painter.drawRoundedRect(rect, 4, 4)
             pen = QPen(QColor("#ffffff"), 1.6)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
@@ -574,10 +577,11 @@ class AccountRow(QWidget):
     def __init__(self, nickname: str, username: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("accountRow")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setFixedHeight(50)
 
-        self._active = False
+        self._active = None
         self._selected = False
         self._hovered = False
         self._avatar_text = account_initial(nickname)
@@ -647,14 +651,16 @@ class AccountRow(QWidget):
         self._avatar.setText(self._avatar_text)
 
     def set_active(self, active: bool) -> None:
+        if self._active == active:
+            return
         self._active = active
         if active:
             self.setStyleSheet(
-                "QWidget#accountRow { background:#eef4ff; border:1px solid #c7d8ff; "
+                "QWidget#accountRow { background:#e5f6f2; border:1px solid #b5e6de; "
                 "border-radius:8px; }"
             )
             self._avatar.setStyleSheet(
-                "background:#2563eb;color:#ffffff;border-radius:15px;"
+                "background:#087c70;color:#ffffff;border-radius:15px;"
                 "font-size:10px;font-weight:600;"
             )
         else:
@@ -759,7 +765,7 @@ class GroupHeaderWidget(QWidget):
         layout.setContentsMargins(6, 0, 4, 0)
         layout.setSpacing(5)
 
-        self._chevron = QLabel("▾")
+        self._chevron = QLabel("−")
         self._chevron.setFixedWidth(10)
         self._chevron.setStyleSheet("color:#8b96a6;font-size:9px;")
         layout.addWidget(self._chevron)
@@ -792,7 +798,7 @@ class GroupHeaderWidget(QWidget):
 
         if group_id is not None:
             menu = QToolButton(self)
-            menu.setText("⋯")
+            menu.setText("···")
             menu.setCursor(Qt.CursorShape.PointingHandCursor)
             menu.setToolTip("分组操作")
             menu.setStyleSheet(
@@ -804,7 +810,7 @@ class GroupHeaderWidget(QWidget):
             layout.addWidget(menu)
 
     def set_collapsed(self, collapsed: bool) -> None:
-        self._chevron.setText("▸" if collapsed else "▾")
+        self._chevron.setText("+" if collapsed else "−")
 
     def set_counts(self, count: int, online: int) -> None:
         self._count.setText(str(count))
@@ -847,7 +853,7 @@ class AccountTree(QTreeWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setHeaderHidden(True)
-        self.setIndentation(18)
+        self.setIndentation(0)
         self.setRootIsDecorated(False)
         self.setUniformRowHeights(False)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -946,6 +952,9 @@ class AccountTree(QTreeWidget):
             self.selection_changed.emit(self.selected_ids())
 
     def select_only(self, account_id: int) -> None:
+        if self._selected == {account_id}:
+            self._anchor = account_id
+            return
         self._selected = {account_id}
         self._anchor = account_id
         self._refresh_rows()
@@ -1154,7 +1163,7 @@ class AccountTree(QTreeWidget):
         if self._drag["kind"] == "account" and len(self._drag["ids"]) > 1:
             badge = QLabel(f"共 {len(self._drag['ids'])} 个", self._drag["ghost"])
             badge.setStyleSheet(
-                "background:#2563eb;color:#ffffff;border-radius:8px;"
+                "background:#087c70;color:#ffffff;border-radius:8px;"
                 "padding:1px 6px;font-size:9px;"
             )
             badge.adjustSize()
@@ -1165,7 +1174,7 @@ class AccountTree(QTreeWidget):
         self._line = QFrame(self.viewport())
         self._line.setObjectName("dropLine")
         self._line.setStyleSheet(
-            "QFrame#dropLine { background:#2563eb; border-radius:1px; }"
+            "QFrame#dropLine { background:#087c70; border-radius:1px; }"
         )
         self._line.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self._line.resize(max(40, self.viewport().width() - 10), 2)
@@ -1328,6 +1337,7 @@ class MainWindow(QMainWindow):
         self._store = store
         self._sessions: dict[int, AccountSession] = {}
         self._rows: dict[int, AccountRow] = {}
+        self._group_headers = {}
         self._active_account_id: int | None = None
         self._batch_login_queue: list[int] = []
         self._batch_login_active = False
@@ -1349,7 +1359,8 @@ class MainWindow(QMainWindow):
         QApplication.clipboard().dataChanged.connect(self._forget_copy)
 
         self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
-        self.resize(1180, 720)
+        screen = self.screen().availableGeometry()
+        self.resize(min(1440, screen.width()), min(860, max(560, screen.height()-50)))
         self._build_ui()
         self._build_toast()
         self._refresh_accounts()
@@ -1371,18 +1382,43 @@ class MainWindow(QMainWindow):
     def _build_ui(self) -> None:
         splitter = QSplitter(Qt.Orientation.Horizontal)
         self.setCentralWidget(splitter)
+        splitter.setChildrenCollapsible(False)
+        splitter.setHandleWidth(2)
+        top = QFrame(objectName="workTop")
+        strip = QHBoxLayout(top)
+        strip.setContentsMargins(19, 9, 18, 9)
+        brand = QLabel("教务工作台", objectName="brand")
+        strip.addWidget(brand)
+        strip.addSpacing(12)
+        strip.addWidget(QLabel(f"多账号管理　/　v{APP_VERSION}"))
+        strip.addStretch()
+        self.setMenuWidget(top)
 
         sidebar_content = QWidget()
         side = QVBoxLayout(sidebar_content)
         side.setContentsMargins(10, 9, 10, 9)
-        side.setSpacing(6)
+        sidebar_content.setObjectName("accountPanel")
+        side.setSpacing(8)
+        account_head = QHBoxLayout()
+        account_head.addWidget(QLabel("账号", objectName="accountTitle"))
+        account_head.addStretch()
+        manage = QPushButton("管理")
+        menu = QMenu(manage)
+        manage.setMenu(menu)
+        account_head.addWidget(manage)
+        side.addLayout(account_head)
 
         search_row = QHBoxLayout()
         search_row.setSpacing(6)
         self._search = QLineEdit()
-        self._search.setPlaceholderText("搜索昵称或用户名…")
+        self._search.setPlaceholderText("搜索姓名、学号或分组")
         self._search.setFixedHeight(28)
-        self._search.textChanged.connect(self._refresh_accounts)
+        self._search.setClearButtonEnabled(True)
+        self._search_timer = QTimer(self, singleShot=True, interval=130)
+        self._search_timer.timeout.connect(self._refresh_accounts)
+        self._search.textChanged.connect(self._filter_changed)
+        self._search.returnPressed.connect(self._refresh_accounts)
+        QShortcut(QKeySequence("Ctrl+F"), self, activated=self._search.setFocus)
         search_row.addWidget(self._search, 1)
 
         self._new_group_button = QPushButton("＋ 分组")
@@ -1395,17 +1431,13 @@ class MainWindow(QMainWindow):
         search_row.addWidget(self._new_group_button)
         side.addLayout(search_row)
 
-        session_line = QHBoxLayout()
-        session_line.setSpacing(6)
         self._session_count = QLabel(f"已开会话 0 / {MAX_SESSIONS} · 独立 Cookie")
-        self._session_count.setStyleSheet("color:#6b7280;font-size:9.5px;")
+        self._session_count.setStyleSheet("color:#cae4ea;font-size:12px;")
         self._login_all_button = QPushButton("全部登录")
         self._login_all_button.setObjectName("linkButton")
         self._login_all_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._login_all_button.clicked.connect(self._login_all)
-        session_line.addWidget(self._session_count, 1)
-        session_line.addWidget(self._login_all_button)
-        side.addLayout(session_line)
+        strip.addWidget(self._session_count)
 
         self._selection_bar = QHBoxLayout()
         self._selection_bar.setSpacing(6)
@@ -1426,7 +1458,7 @@ class MainWindow(QMainWindow):
         self._selection_bar.addWidget(self._clear_selection_button)
 
         self._move_group_button = QToolButton()
-        self._move_group_button.setText("移到分组 ▾")
+        self._move_group_button.setText("移到分组")
         self._move_group_button.setFixedHeight(22)
         self._move_group_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self._move_group_button.setStyleSheet(
@@ -1442,7 +1474,7 @@ class MainWindow(QMainWindow):
 
         self._account_list = AccountTree()
         # 多选工具条占了 22px，列表相应收一点，保证「关于」仍在首屏
-        self._account_list.setFixedHeight(280)
+        self._account_list.setMinimumHeight(155)
         self._account_list.account_activated.connect(self._on_account_activated)
         self._account_list.accounts_dropped.connect(self._on_accounts_dropped)
         self._account_list.group_dropped.connect(self._on_group_dropped)
@@ -1455,33 +1487,22 @@ class MainWindow(QMainWindow):
         self._account_list.customContextMenuRequested.connect(
             self._show_account_menu
         )
-        side.addWidget(self._account_list)
-
-        side.addStretch(1)
+        side.addWidget(self._account_list, 1)
 
         self._hint_label = QLabel(HINT_TEXT)
         self._hint_label.setWordWrap(True)
         self._hint_label.setStyleSheet(HINT_STYLE)
         side.addWidget(self._hint_label)
 
-        login_row = QHBoxLayout()
-        login_row.setSpacing(6)
         self._login_button = QPushButton("打开并登录")
         self._login_button.setObjectName("primary")
         self._login_button.setFixedHeight(28)
         self._login_button.clicked.connect(self._open_and_login)
-        login_row.addWidget(self._login_button, 3)
 
         self._browser_button = QPushButton("浏览器登录")
         self._browser_button.setFixedHeight(28)
         self._browser_button.setToolTip("在系统默认浏览器中打开教务系统登录页")
         self._browser_button.clicked.connect(self._open_in_default_browser)
-        login_row.addWidget(self._browser_button, 2)
-        side.addLayout(login_row)
-
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(5)
-        grid.setVerticalSpacing(4)
         actions = [
             ("复制用户名", self._copy_username),
             ("复制密码", self._copy_password),
@@ -1492,35 +1513,37 @@ class MainWindow(QMainWindow):
             ("导出 CSV", self._export_csv),
         ]
         self._action_buttons: dict[str, QPushButton] = {}
-        for index, (text, handler) in enumerate(actions):
+        for text, handler in actions:
             button = QPushButton(text)
             button.setFixedHeight(26)
             button.setStyleSheet("font-size:10.5px;padding:2px 4px;")
             button.clicked.connect(handler)
-            grid.addWidget(button, index // 3, index % 3)
+            if text == "添加":
+                button.setText("＋ 添加账号")
+                button.setObjectName("primary")
+                button.setFixedHeight(33)
+                account_head.addWidget(button)
+            elif text != "编辑":
+                button.setParent(self)
+                button.hide()
+                action = menu.addAction(text)
+                action.triggered.connect(button.click)
+                menu.aboutToShow.connect(lambda b=button, item=action: item.setEnabled(b.isEnabled()))
             self._action_buttons[text] = button
-        side.addLayout(grid)
 
         self._export_button = QPushButton("导出课表")
         self._export_button.setObjectName("export")
         self._export_button.setFixedHeight(28)
         self._export_button.setToolTip("导出当前账号的学生课表 PDF")
         self._export_button.clicked.connect(self._open_timetable)
-        side.addWidget(self._export_button)
 
-        self._course_button = QPushButton("选课助手")
-        self._course_button.setFixedHeight(28)
-        self._course_button.setStyleSheet(
-            "QPushButton{background:#eaf1ff;color:#184fc9;border:1px solid #bfd4ff;"
-            "font-weight:600;padding:3px;} QPushButton:hover{background:#dbeafe;}"
-        )
+        self._course_button = QPushButton("循环选课")
         self._course_button.clicked.connect(self._show_course)
-        side.addWidget(self._course_button)
+
         self._swap_button = QPushButton("双账号换课")
-        self._swap_button.setFixedHeight(28)
-        self._swap_button.setStyleSheet(self._course_button.styleSheet())
+
         self._swap_button.clicked.connect(self._show_swap)
-        side.addWidget(self._swap_button)
+
         self._swap_dialog = None
 
         self._eval_button = QPushButton("评教")
@@ -1528,7 +1551,6 @@ class MainWindow(QMainWindow):
         self._eval_button.setFixedHeight(28)
         self._eval_button.setToolTip("打开当前账号的学生评教并注入评教助手")
         self._eval_button.clicked.connect(self._open_evaluation)
-        side.addWidget(self._eval_button)
 
         self._batch_eval_button = QPushButton("批量评教（已登录账号）")
         self._batch_eval_button.setObjectName("eval")
@@ -1541,6 +1563,9 @@ class MainWindow(QMainWindow):
             "background:#eef0f3; }"
         )
         self._batch_eval_button.clicked.connect(self._batch_evaluate)
+        side.addWidget(self._login_all_button)
+        self._login_all_button.setObjectName("batchLogin")
+        self._login_all_button.setFixedHeight(32)
         side.addWidget(self._batch_eval_button)
 
         self._close_all_button = QPushButton("批量关闭会话")
@@ -1551,11 +1576,17 @@ class MainWindow(QMainWindow):
         self._close_all_button.setEnabled(False)
         self._close_all_button.clicked.connect(self._close_all_sessions)
         side.addWidget(self._close_all_button)
+        self._pair_button = QPushButton("用选中的两个账号换课")
+        self._pair_button.setObjectName("primary")
+        self._pair_button.clicked.connect(self._show_swap)
+        self._pair_button.setVisible(False)
+        side.addWidget(self._pair_button)
 
         self._about_button = QPushButton("关于")
         self._about_button.setFixedHeight(26)
         self._about_button.clicked.connect(self._show_about)
-        side.addWidget(self._about_button)
+        strip.addWidget(self._browser_button)
+        strip.addWidget(self._about_button)
 
         sidebar = QScrollArea()
         sidebar.setWidgetResizable(True)
@@ -1592,17 +1623,18 @@ class MainWindow(QMainWindow):
         current_meta.setSpacing(1)
         self._session_name = QLabel("未打开会话")
         self._session_name.setObjectName("sessionName")
+        self._session_name.setMinimumWidth(72)
+        self._session_name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self._session_user = QLabel("点击左侧账号开始")
         self._session_user.setObjectName("sessionUser")
         current_meta.addWidget(self._session_name)
+        self._session_user.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         current_meta.addWidget(self._session_user)
 
         self._session_status = QLabel("未连接")
         self._session_status.setObjectName("sessionStatus")
         self._set_chip(self._session_status, "未连接", "offline")
 
-        self._session_hint = QLabel("独立会话")
-        self._session_hint.setStyleSheet("color:#6b7280;font-size:10px;")
 
         self._close_session_button = QPushButton("关闭会话")
         self._close_session_button.setObjectName("closeSession")
@@ -1610,12 +1642,26 @@ class MainWindow(QMainWindow):
         self._close_session_button.clicked.connect(self._close_active_session)
 
         header_layout.addWidget(self._session_avatar)
-        header_layout.addLayout(current_meta)
+        header_layout.addLayout(current_meta, 1)
         header_layout.addWidget(self._session_status)
-        header_layout.addWidget(self._session_hint)
-        header_layout.addStretch(1)
+
+        self._action_buttons["编辑"].setText("编辑账号")
+        header_layout.addWidget(self._action_buttons["编辑"])
+        header_layout.addWidget(self._login_button)
         header_layout.addWidget(self._close_session_button)
         browser.addWidget(header)
+        nav = QFrame(objectName="workNav")
+        work_actions = QHBoxLayout(nav)
+        work_actions.setContentsMargins(12, 3, 12, 3)
+        work_actions.setSpacing(6)
+        for control, title in ((self._course_button, "循环选课"), (self._swap_button, "双账号换课"),
+                               (self._eval_button, "评教"), (self._export_button, "导出课表")):
+            control.setText(title)
+            control.setFixedHeight(36)
+            control.setCursor(Qt.CursorShape.PointingHandCursor)
+            work_actions.addWidget(control)
+        work_actions.addStretch()
+        browser.addWidget(nav)
 
         bar = QWidget()
         bar_layout = QHBoxLayout(bar)
@@ -1624,7 +1670,9 @@ class MainWindow(QMainWindow):
 
         self._back_button = QPushButton("‹")
         self._forward_button = QPushButton("›")
-        self._reload_button = QPushButton("⟳")
+        self._reload_button = QPushButton()
+        self._reload_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_BrowserReload))
+        self._reload_button.setToolTip("刷新网页")
         for button in (self._back_button, self._forward_button, self._reload_button):
             button.setFixedSize(30, 28)
             bar_layout.addWidget(button)
@@ -1636,12 +1684,14 @@ class MainWindow(QMainWindow):
         self._url_combo.setEditable(True)
         self._url_combo.addItems([url for _label, url in SYSTEM_URLS])
         self._url_combo.setCurrentText(self._load_url())
-        self._url_combo.setFixedWidth(260)
+        self._url_combo.setMinimumWidth(132)
+        self._url_combo.setMaximumWidth(260)
+        self._url_combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self._url_combo.setToolTip("系统登录地址（会保存为默认地址）")
         if self._url_combo.lineEdit() is not None:
             self._url_combo.lineEdit().setCursorPosition(0)
         self._url_combo.currentTextChanged.connect(self._save_url)
-        bar_layout.addWidget(self._url_combo)
+        bar_layout.addWidget(self._url_combo, 1)
 
         self._page_url = QLineEdit()
         self._page_url.setReadOnly(True)
@@ -1663,7 +1713,7 @@ class MainWindow(QMainWindow):
 
         taskbar = QFrame()
         taskbar.setObjectName("taskBar")
-        taskbar.setMinimumHeight(60)
+        taskbar.setMinimumHeight(38)
         taskbar.setMaximumHeight(190)
         task_layout = QVBoxLayout(taskbar)
         task_layout.setContentsMargins(12, 7, 12, 7)
@@ -1682,9 +1732,17 @@ class MainWindow(QMainWindow):
         task_head.addWidget(task_hint)
         task_layout.addLayout(task_head)
 
-        self._task_rows = QVBoxLayout()
+        self._task_scroll = QScrollArea()
+        self._task_scroll.setWidgetResizable(True)
+        self._task_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._task_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        task_content = QWidget()
+        self._task_scroll.setWidget(task_content)
+        self._task_rows = QVBoxLayout(task_content)
+        self._task_rows.setContentsMargins(0, 0, 0, 0)
         self._task_rows.setSpacing(3)
-        task_layout.addLayout(self._task_rows)
+        task_layout.addWidget(self._task_scroll)
+        self._task_scroll.hide()
         browser.addWidget(taskbar)
 
         splitter.addWidget(sidebar)
@@ -1694,18 +1752,64 @@ class MainWindow(QMainWindow):
         splitter.setSizes([310, 870])
         self._course_dock = CourseDock(self)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._course_dock)
-        self._course_dock.hide()
+        self._course_dock.setVisible(self.width() >= 1150)
+        self._schedule = QDockWidget("学生课表", self)
+        self._schedule.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._schedule)
+        self._schedule.hide()
+        self._schedule_owner = None
+        self._schedule_button = QPushButton("查看课表")
+        self._schedule_button.clicked.connect(self._show_schedule)
+        self._schedule_button.setEnabled(False)
+        self._schedule_button.setFixedHeight(36)
+        work_actions.insertWidget(3, self._schedule_button)
+        self.resizeDocks([self._course_dock], [328], Qt.Orientation.Horizontal)
+        self._course_button.setToolTip("打开或恢复右侧选课助手，收起后仍会继续检查")
+        self._course_dock.visibilityChanged.connect(self._course_button.setChecked)
+        self._course_button.setCheckable(True)
+        self._course_button.setChecked(not self._course_dock.isHidden())
 
     def _show_swap(self) -> None:
         if self._swap_dialog is None:
             self._swap_dialog = SwapDialog(self)
         self._swap_dialog.refresh()
+        ids = self._selected_ids()
+        if len(ids) == 2:
+            self._swap_dialog.prefill(ids)
         self._swap_dialog.showNormal()
         self._swap_dialog.raise_()
         self._swap_dialog.activateWindow()
 
+    def _clear_schedule(self):
+        view = self._schedule.widget()
+        self._schedule.hide()
+        self._schedule_owner = None
+        if view is not None:
+            view.stop()
+            self._schedule.setWidget(None)
+            view.deleteLater()
+
+    def _show_schedule(self):
+        session = self._active_session()
+        if session is None or not session.logged_in:
+            return
+        if self._schedule_owner is not session:
+            self._clear_schedule()
+            view = QWebEngineView(session.profile, self._schedule)
+            view.setZoomFactor(0.8)
+            self._schedule.setWidget(view)
+            self._schedule_owner = session
+        if not self._course_dock.isFloating():
+            self._course_dock.hide()
+        self._schedule.setWindowTitle(f"学生课表 · {session.nickname}")
+        self._schedule.show()
+        self._schedule.raise_()
+        self._schedule.widget().load(QUrl(timetable_url(session.base_url)))
+
     def _show_course(self) -> None:
+        self._schedule.hide()
         dock = self._course_dock
+        self._course_button.setChecked(True)
         dock.bind(self._active_session())
         dock.show()
         if dock.content.isHidden():
@@ -1717,10 +1821,10 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        title = QLabel("多开模式")
+        title = QLabel("从左侧选择一个账号")
         title.setStyleSheet("font-size:20px;font-weight:600;color:#1f2329;")
         text = QLabel(
-            "点击左侧账号打开独立会话。\n"
+            "点击「＋ 添加账号」或从「管理」导入 CSV。\n"
             "每个账号独立 Cookie，切换不重登；关闭会话才清除登录状态。"
         )
         text.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -1765,7 +1869,7 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        if self._toast.isVisible():
+        if hasattr(self, "_toast") and self._toast.isVisible():
             self._position_toast()
 
     @staticmethod
@@ -1863,16 +1967,25 @@ class MainWindow(QMainWindow):
         finally:
             self._account_list.blockSignals(False)
 
+    def _filter_changed(self, text: str) -> None:
+        if self._search.hasFocus() and text:
+            self._search_timer.start()
+        else:
+            self._refresh_accounts()
+
     def _refresh_accounts(self) -> None:
+        self._search_timer.stop()
         query = self._search.text().strip().lower()
         selected = self._active_account_id
         kept_selection = self._account_list.selected_ids()
         scroll = self._account_list.verticalScrollBar().value()
         expanded = self._expanded_groups()
         self._account_list.blockSignals(True)
+        self._account_list.setUpdatesEnabled(False)
         try:
             self._account_list.clear()
             self._rows.clear()
+            self._group_headers.clear()
             groups = self._store.list_groups()
             accounts = self._store.list_accounts()
             by_group: dict[int | None, list[dict]] = {g["id"]: [] for g in groups}
@@ -1894,6 +2007,7 @@ class MainWindow(QMainWindow):
             )
         finally:
             self._account_list.blockSignals(False)
+            self._account_list.setUpdatesEnabled(True)
         self._account_list.set_selection(kept_selection)
         self._refresh_account_actions()
         self._rebuild_move_menu()
@@ -1928,7 +2042,7 @@ class MainWindow(QMainWindow):
         visible = []
         for account in accounts:
             searchable = (
-                f"{account['nickname']} {account['username']} {account['notes']}"
+                f"{name} {account['nickname']} {account['username']} {account['notes']}"
             ).lower()
             if not query or query in searchable:
                 visible.append(account)
@@ -1972,6 +2086,7 @@ class MainWindow(QMainWindow):
             row.set_active(account["id"] == self._active_account_id)
             self._account_list.setItemWidget(item, 0, row)
             self._rows[account["id"]] = row
+            self._group_headers[account["id"]] = (header, len(visible))
             if account["id"] == selected:
                 self._account_list.setCurrentItem(item)
 
@@ -2109,6 +2224,8 @@ class MainWindow(QMainWindow):
     def _update_selection_ui(self) -> None:
         ids = self._selected_ids()
         count = len(ids)
+        self._pair_button.setVisible(count == 2)
+        self._refresh_batch_eval_button()
         self._selection_label.setText(
             f"已选 {count} 个账号" if count else SELECTION_HINT_TEXT
         )
@@ -2269,6 +2386,10 @@ class MainWindow(QMainWindow):
         else:
             row.set_status("未登录", "offline")
         row.set_active(account_id == self._active_account_id)
+        header, count = self._group_headers[account_id]
+        online = sum(1 for aid, current in self._sessions.items()
+                     if current.logged_in and self._group_headers.get(aid, (None,))[0] is header)
+        header.set_counts(count, online)
 
     def _refresh_session_count(self) -> None:
         count = len(self._sessions)
@@ -2296,13 +2417,17 @@ class MainWindow(QMainWindow):
 
     def _refresh_header(self) -> None:
         session = self._active_session()
+        if self._schedule_owner and (self._schedule_owner is not session or not session.logged_in):
+            self._clear_schedule()
+        self._schedule_button.setEnabled(bool(session and session.logged_in))
+        self._login_button.setVisible(not (session and session.logged_in))
+        self._session_status.setVisible(bool(session and session.logged_in))
         self._course_dock.bind(session)
         if session is None:
             self._session_name.setText("未打开会话")
             self._session_user.setText("点击左侧账号开始")
             self._session_avatar.setText("?")
             self._set_chip(self._session_status, "未连接", "offline")
-            self._session_hint.setText("独立会话")
             self._close_session_button.setEnabled(False)
             self._login_button.setText("打开并登录")
             self._login_button.setEnabled(False)
@@ -2317,18 +2442,19 @@ class MainWindow(QMainWindow):
 
         self._session_name.setText(session.nickname)
         self._session_user.setText(session.username)
+        self._session_user.setToolTip(session.username)
+        self._session_name.setToolTip(session.nickname)
         self._session_avatar.setText(account_initial(session.nickname))
         self._set_chip(
             self._session_status, session.status_text(), session.status_kind()
         )
-        self._session_hint.setText("独立会话")
         self._close_session_button.setEnabled(True)
 
         if session.state == STATE_LOGGING:
             self._login_button.setText("正在登录…")
             self._login_button.setEnabled(False)
             self._login_button.setStyleSheet(
-                "background:#e0ebff;color:#1d4ed8;border:1px solid #c7d8ff;"
+                "background:#e0ebff;color:#1d4ed8;border:1px solid #b5e6de;"
                 "font-weight:600;padding:6px 10px;"
             )
         elif session.logged_in:
@@ -2351,7 +2477,11 @@ class MainWindow(QMainWindow):
         self._refresh_batch_eval_button()
 
     def _refresh_batch_eval_button(self) -> None:
-        self._batch_eval_button.setEnabled(bool(self._batch_eval_targets()))
+        selected = self._account_list._selected
+        self._batch_eval_button.setEnabled(any(
+            (not selected or aid in selected) and session.state == STATE_ONLINE and not session.is_busy
+            for aid, session in self._sessions.items()
+        ))
 
     # ------------------------------------------------------------------ 登录
     def _follow_single_selection(self) -> None:
@@ -2748,11 +2878,10 @@ class MainWindow(QMainWindow):
         self._task_summary.setText(
             f"{len(tasks)} 个运行中" if tasks else "暂无任务"
         )
+        self._task_scroll.setVisible(bool(tasks))
         if not tasks:
-            empty = QLabel("暂无后台任务。切换账号不会中断已登录会话。")
-            empty.setObjectName("taskMeta")
-            self._task_rows.addWidget(empty)
             return
+        self._task_scroll.setFixedHeight(min(len(tasks), 3) * 41)
 
         for session in tasks:
             row = QFrame()
@@ -2845,6 +2974,8 @@ class MainWindow(QMainWindow):
         account_id = session.account_id
         view = session.view
         self._stack.removeWidget(view)
+        if self._schedule_owner is session:
+            self._clear_schedule()
         session.close()
         self._sessions.pop(account_id, None)
         if self._active_account_id == account_id:
@@ -2900,6 +3031,8 @@ class MainWindow(QMainWindow):
         for account_id in targets:
             session = self._sessions.pop(account_id)
             self._stack.removeWidget(session.view)
+            if self._schedule_owner is session:
+                self._clear_schedule()
             session.close()
         if self._active_account_id not in self._sessions:
             self._active_account_id = None
@@ -2925,6 +3058,8 @@ class MainWindow(QMainWindow):
             self._swap_dialog.shutdown()
         self._course_dock.bind(None)
         for session in list(self._sessions.values()):
+            if self._schedule_owner is session:
+                self._clear_schedule()
             session.close()
         self._sessions.clear()
         super().closeEvent(event)
@@ -3012,6 +3147,8 @@ class MainWindow(QMainWindow):
             if session and changed:
                 self._sessions.pop(account_id)
                 self._stack.removeWidget(session.view)
+                if self._schedule_owner is session:
+                    self._clear_schedule()
                 session.close()
                 if account_id == self._active_account_id:
                     self._stack.setCurrentWidget(self._welcome)
@@ -3069,6 +3206,8 @@ class MainWindow(QMainWindow):
             session = self._sessions.pop(account_id, None)
             if session is not None:
                 self._stack.removeWidget(session.view)
+                if self._schedule_owner is session:
+                    self._clear_schedule()
                 session.close()
             self._store.delete_account(account_id)
         self._account_list.clear_selection()
